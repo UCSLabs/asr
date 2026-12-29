@@ -40,11 +40,17 @@ ASR is developed in a private UCS Labs repository, together with the software th
 - **Pull requests are welcome once the code is here.** We review them here, apply them in our own repository with your name
   kept on the change, and publish the result. GitHub will then show your pull request as *closed*, not *merged*. That does not mean
   it was rejected.
+- **Sign the [contributor agreement](CLA.md) once,** by commenting on your first pull request:
+  `I have read the ASR CLA and I agree to it.` You keep the copyright in your work.
 
 ## Reporting a security problem
 
 **Please do not open a public issue.** Use [private vulnerability reporting](https://github.com/UCSLabs/asr/security/advisories/new)
-instead.
+instead. The [security policy](SECURITY.md) says what to send and what to expect.
+
+## Privacy
+
+ASR sends us nothing. The [privacy policy](PRIVACY.md) covers the software and this repository.
 
 ## Licence
 
