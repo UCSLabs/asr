@@ -2,12 +2,11 @@
 
 > **Version:** 1.0 · **Written:** 2026-12-29
 
-This agreement is between you and **UCS Care Group Limited** ("UCS", "we"), trading as UCS Labs, a company registered in England and
-Wales (number 15067831, registered office 2 Deansgate, Bolton, BL1 1BR), which looks after ASR
-(<https://github.com/UCSLabs/asr>). It makes clear what you allow us to do with what you contribute. **You keep the copyright in
+This agreement is between you and **UCS Labs Limited** ("UCS Labs", "we"), a company registered in England and Wales
+(number 17656465), which owns and looks after ASR (<https://github.com/UCSLabs/asr>). It makes clear what you allow us to do with what you contribute. **You keep the copyright in
 your contributions.** You give us a licence to use them.
 
-ASR is published under the [MIT licence](LICENSE). This agreement lets UCS also release ASR, including your contributions, under other
+ASR is published under the [MIT licence](LICENSE). This agreement lets UCS Labs also release ASR, including your contributions, under other
 terms. This can include commercial products, without asking each contributor again.
 
 You sign it once, by commenting on your pull request:
@@ -26,19 +25,19 @@ has signed.
 
 ## 2. Copyright licence
 
-You grant UCS, and anyone who receives software or documents that UCS distributes, a licence to your Contributions and to works
+You grant UCS Labs, and anyone who receives software or documents that UCS Labs distributes, a licence to your Contributions and to works
 based on them. The licence is:
 
 - perpetual, worldwide, non-exclusive, free of charge, royalty-free and irrevocable;
 - a licence to reproduce, prepare derivative works of, publicly display, publicly perform, sublicense and distribute your
   Contributions.
 
-The licence lets UCS license your Contributions **under any terms it chooses**. These can be open-source or proprietary, and can
+The licence lets UCS Labs license your Contributions **under any terms it chooses**. These can be open-source or proprietary, and can
 sit alongside the licence ASR uses at the time.
 
 ## 3. Patent licence
 
-You grant UCS, and anyone who receives software that UCS distributes, a patent licence. It is perpetual, worldwide,
+You grant UCS Labs, and anyone who receives software that UCS Labs distributes, a patent licence. It is perpetual, worldwide,
 non-exclusive, free of charge, royalty-free and irrevocable, except as stated below. It covers making, having made, using, offering
 to sell, selling, importing and otherwise transferring your Contributions.
 
@@ -56,18 +55,18 @@ the patent licences this agreement grants to that party for that work end on the
 - If your employer or another organisation has rights in what you create, one of these is true:
   - they have allowed you to make the Contribution on their behalf;
   - they have waived those rights for ASR;
-  - they have signed a separate agreement with UCS.
+  - they have signed a separate agreement with UCS Labs.
 - You will tell us if any of this stops being true.
 
 ## 5. No other promises
 
 - Apart from section 4, you provide your Contributions "as is", without warranties or conditions of any kind.
 - You do not have to support your Contributions.
-- UCS does not have to use any Contribution.
+- UCS Labs does not have to use any Contribution.
 
 ## 6. Moral rights
 
-As far as the law allows, you waive, or agree not to assert, any moral rights in your Contributions against UCS and those who
+As far as the law allows, you waive, or agree not to assert, any moral rights in your Contributions against UCS Labs and those who
 receive ASR from it.
 
 Credit is a separate matter: we keep your name on the changes you contribute.

@@ -2,9 +2,8 @@
 
 Last updated: 29 December 2026
 
-This policy covers the ASR project: the software, and this GitHub repository. "We" means **UCS Care Group Limited**, trading as UCS Labs, a
-company registered in England and Wales (number 15067831, registered office 2 Deansgate, Bolton, BL1 1BR). We are the controller of
-the personal data described here.
+This policy covers the ASR project: the software, and this GitHub repository. "We" means **UCS Labs Limited**, a company
+registered in England and Wales (number 17656465). We are the controller of the personal data described here.
 
 ## The software
 
@@ -47,7 +46,7 @@ they are deleted. Git history is copied by anyone who clones the repository, so 
 Under UK data protection law you can ask us for a copy of your data, or ask us to correct it, delete it or limit how we use it. You can also
 object to our using it. Some of these rights have limits, for example where we need to keep a record of a licence.
 
-Write to **business@mailcraft.work**, or by post to the address above. Please do not put personal details in a public issue.
+Write to **business@mailcraft.work**. Please do not put personal details in a public issue.
 
 If you are unhappy with our answer, you can complain to the [Information Commissioner's Office](https://ico.org.uk/make-a-complaint/).
 
