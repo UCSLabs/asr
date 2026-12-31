@@ -1,0 +1,3 @@
+# A key wrapped in format version 1 of asr_crypto::key_wrap, which is refused. Made without ASR
+# on 2026-12-22 as key_wrap_v2.txt is, with the same values, under the label ASR used before version 2.
+4153524b010103000222222222222222222222222222222222222222222222222222222222222222228f2063c24374d2770f7da76ea3e4e0e70a9f0ee0b4fdd6b2992c37a4c2e9b8fea24b96e671f5ac35e2aa7b70cacc52c4784f1d3873b2f1314cf9a9159541a86e8340770619af

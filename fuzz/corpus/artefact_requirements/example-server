@@ -1,0 +1,5 @@
+asr-artefact-requirements 1
+# from policy example-server version 1 (example-server), signature not checked
+elf pie,nx,wx-segments-absent,full-relro
+pe pie,nx,wx-segments-absent,high-entropy-aslr
+macho pie,nx,wx-segments-absent

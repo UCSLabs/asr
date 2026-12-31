@@ -1,0 +1,21 @@
+# ASR's unsafe code: every file that may hold any, and why. Everything else forbids it. Each file is a
+# safe wrapper that opens with `// UNSAFE WRAPPER: [UNSAFE-NNNN] ...`, and each site has a comment
+# `// SAFETY: [UNSAFE-NNNN] ...` that says what it rests on.
+
+[[exception]]
+id = "UNSAFE-0001"
+package = "asr-memory"
+files = ["crates/asr-memory/src/guarded.rs"]
+reason = "guard pages and memfd_secret need mprotect, mmap and a raw system call, which no safe API offers"
+
+[[exception]]
+id = "UNSAFE-0002"
+package = "asr-ffi"
+files = ["crates/asr-ffi/src/abi.rs"]
+reason = "a C caller's pointers can be read, and a fixed export name given, only in unsafe code"
+
+[[exception]]
+id = "UNSAFE-0003"
+package = "asr-ffi"
+files = ["crates/asr-ffi/src/abi.rs"]
+reason = "core-dump suppression on Windows needs SetErrorMode and WerSetFlags, which windows-sys declares only in extern blocks"

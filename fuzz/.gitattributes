@@ -1,0 +1,3 @@
+# Seeds are byte-exact inputs: no line-ending conversion.
+corpus/** -text
+artifacts/** -text

@@ -1,0 +1,56 @@
+[package]
+name = "asr-crypto"
+description = "ASR software crypto provider: AES-256-GCM-SIV, SHA-384, HMAC/HKDF-SHA-384, ML-DSA-87, SLH-DSA-SHA2-256s, ML-KEM-1024, Argon2id"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+asr-core.workspace = true
+asr-primitives.workspace = true
+aes-gcm-siv.workspace = true
+# Named only to switch on their `zeroize` features (see the workspace manifest); the code does
+# not call them.
+aes.workspace = true
+polyval.workspace = true
+sha2.workspace = true
+hmac.workspace = true
+hkdf.workspace = true
+ml-dsa.workspace = true
+ml-kem = { workspace = true, optional = true }
+# Named only to switch on its `zeroize` feature (see the workspace manifest), with `ml-kem`.
+sha3 = { workspace = true, optional = true }
+slh-dsa = { workspace = true, optional = true }
+argon2.workspace = true
+getrandom.workspace = true
+zeroize.workspace = true
+subtle.workspace = true
+
+[features]
+# SLH-DSA-SHA2-256s (`asr_crypto::slh_dsa`), for keys that are roots: ASR's policy keys.
+# ASR's policy crates turn it on. Off by default, so a
+# product that takes `asr-crypto` without it does not get `slh-dsa` through `asr-crypto`; the
+# self-test covers it whenever it is compiled in. It also brings the verify-only check of a root's
+# signature on a certificate (`asr_crypto::x509_root`).
+slh-dsa = ["dep:slh-dsa"]
+# ML-KEM-1024 key encapsulation and keys wrapped under it (`asr_crypto::kem`). Off by default, so a product that takes `asr-crypto` links none of it until it
+# turns it on; the
+# self-test covers it whenever it is compiled in. ASR's own tests turn it on (`asr-runtime`'s
+# dev-dependencies).
+ml-kem = ["dep:ml-kem", "dep:sha3"]
+# ML-DSA-87 for X.509 (`asr_crypto::x509`, RFC 9881): a key type that signs certificates,
+# revocation lists and requests. Off by default: only a product that issues certificates takes it. It adds no crate; the self-test covers it whenever it is compiled in.
+x509 = []
+# A key sealed under a 256-bit symmetric key that the caller keeps in the operating system's key
+# store or a host's credential (`asr_crypto::key_wrap`). Off by default: only a product
+# that stores such a key takes it. It adds no crate; the self-test
+# covers it whenever it is compiled in.
+key-wrap = []
+# Checking ML-DSA-87 signatures by a key that a platform's key store holds (`asr_crypto::platform_key`): the empty context, with a label at the front of the signed bytes. Verify only. Off by
+# default: only a product that trusts such keys takes it. It adds no crate; the
+# self-test covers it whenever it is compiled in.
+platform-key = []

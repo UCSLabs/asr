@@ -1,0 +1,21 @@
+[package]
+name = "asr-vault-protocol"
+description = "ASR vault protocol: the frames between a product and its vault process, and the product's side of the socket"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# A product links this and must not be able to sign or open a key itself: nothing that uses a key
+# belongs here (crate-boundaries.toml).
+[dependencies]
+asr-core.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Who is at the other end of a Unix socket, and a connect that does not block.
+rustix = { workspace = true, features = ["net"] }
+# What a refused request still holds passes through ordinary memory, and is wiped there.
+zeroize.workspace = true

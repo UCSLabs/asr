@@ -1,0 +1,33 @@
+# ASR security policy for example-client: an example of a client's policy.
+# No product uses it. To write your own, copy it, give it your product's name and trust domain,
+# and decide every value for your product.
+#
+# Profile P0 (software-hardened) needs no special hardware. On Linux, P1 can be met with a TPM that
+# qualifies and that the program asks for (docs/tpm.md), and P2 with a vault process of the product's
+# own (docs/vault-process.md). P3 and P4 cannot be met today, and fail their capability check on
+# purpose (INV-024). What the host must have goes under [deployment] require, which the runtime does
+# not check.
+#
+# Production only: it must be signed offline with 'asr-policy sign' and loaded with a trust
+# anchor the deployment supplies. Never edit it without bumping 'version'.
+
+schema = 1
+
+[policy]
+id = "example-client"
+version = 1
+mode = "production"
+
+[product]
+name = "example-client"
+trust-domain = "personal-secrets"
+profile = "P0"
+
+[build]
+require-compiler-hardening = true
+require-release-signing = true
+require-dependency-verification = true
+generate-sbom = true
+
+# Properties asr-inspect must find in each binary format. Only what today's Rust toolchains
+# meet is listed. 'control-flow-guard' on PE needs -C control-flow-guard, which the builds 

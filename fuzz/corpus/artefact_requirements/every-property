@@ -1,0 +1,2 @@
+asr-artefact-requirements 1
+elf pie,nx,wx-segments-absent,full-relro,stack-protector,high-entropy-aslr,control-flow-guard,cet-shadow-stack,indirect-branch-tracking,no-rpath,debug-info-separated,code-signature-blob-present

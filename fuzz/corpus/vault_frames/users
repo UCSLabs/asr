@@ -1,0 +1,2 @@
+root:x:0:0::/root:/bin/sh
+app:x:981:981::/:/sbin/nologin

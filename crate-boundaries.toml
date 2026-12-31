@@ -1,0 +1,123 @@
+# Crate boundaries for the ASR workspace. A relaxation (a
+# removed rule, a shorter `reaches`) is a security decision.
+#
+# The layers (docs/architecture.md): asr-core at the bottom; asr-primitives (SHA-384 and randomness,
+# no keys) above it, under asr-crypto alone; asr-memory and asr-crypto beside each other; asr-seal
+# (sealed frames, no signing) above asr-memory, and used by nothing here; asr-policy and asr-secrets above those, independent of each other; asr-storage
+# (vaults and the policy floor on disk) above asr-secrets; the two tools and asr-runtime (start-up
+# and policy wiring for a product) on top. asr-release (is the running program the one its signed
+# Release lists?) is above asr-crypto, and asr-runtime uses it. asr-vault-protocol (the frames between a
+# product and its vault process, no keys) is above asr-core alone, and asr-runtime uses it for its
+# probe; asr-vault-service (that process) is above it, asr-memory and asr-crypto. asr-tpm (a root key sealed to the
+# host's TPM, and the counter of a store) is above asr-memory and asr-crypto; asr-runtime uses it for its probe.
+# asr-attest (a host proves to a verifier of ours how it started) is above it on the host's side only. asr-inspect reads untrusted binaries
+# and holds no secret code at all. Only asr-ffi, the C ABI, depends on asr-runtime, and
+# nothing depends on asr-ffi: a product in Rust uses the crates directly.
+
+version = 1
+
+targets = ["x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]
+
+[[forbid]]
+from = "asr-core"
+reaches = ["asr-memory", "asr-primitives", "asr-crypto", "asr-policy", "asr-secrets", "asr-storage", "asr-inspect", "asr-policy-tool", "asr-release", "asr-runtime", "asr-seal", "asr-ffi", "asr-tpm", "asr-vault-protocol", "asr-vault-service", "asr-attest"]
+reason = "asr-core is the base every crate uses: types, errors, the state machine, capabilities. It holds no secret, crypto or parser code, so a consumer that needs only the vocabulary links nothing else."
+
+[[forbid]]
+from = "asr-memory"
+reaches = ["asr-primitives", "asr-crypto", "asr-policy", "asr-secrets", "asr-storage", "asr-inspect", "asr-policy-tool", "asr-release", "asr-runtime", "asr-seal", "asr-ffi", "asr-tpm", "asr-vault-protocol", "asr-vault-service", "asr-attest"]
+reason = "Secret memory is a primitive below cryptography and policy. It must not depend on what it protects."
+
+# asr-primitives exists so that a crate which may not link signing code can still take ASR's
+# randomness and SHA-384. The third-party names are the crates that use a key.
+[[forbid]]
+from = "asr-primitives"
+reaches = ["asr-memory", "asr-crypto", "asr-policy", "asr-secrets", "asr-storage", "asr-inspect", "asr-policy-tool", "asr-release", "asr-runtime", "asr-seal", "asr-ffi", "ml-dsa", "slh-dsa", "ml-kem", "aes-gcm-siv", "aes", "hmac", "hkdf", "argon2", "asr-tpm", "asr-vault-protocol", "asr-vault-service", "asr-attest"]
+reason = "SHA-384 and the operating system's randomness, with no path to a key type or to code that signs, encrypts or derives keys. A consumer takes this crate because it must not link any of that."
+
+[[forbid]]
+from = "asr-crypto"
+reaches = ["asr-memory", "asr-policy", "asr-secrets", "asr-storage", "asr-inspect", "asr-policy-tool", "asr-release", "asr-runtime", "asr-seal", "asr-ffi", "asr-tpm", "asr-vault-protocol", "asr-vault-service", "asr-attest"]
+reason = "The crypto provider is a primitive layer: algorithms and the encodings they define (the JWS signing-input form, the outer DER SEQUENCE of a signed X.509 body, the wrapped keys ASRW and ASRK), no key storage, policy or other outside formats. Keeping it small keeps its review small."
+
+# asr-seal exists so that a crate which may not link signing code can still seal frames.
+# The third-party names are the crates that sign, agree on a key or derive one.
+[[forbid]]
+from = "asr-seal"
+reaches = ["asr-primitives", "asr-crypto", "asr-policy", "asr-secrets", "asr-storage", "asr-inspect", "asr-policy-tool", "asr-release", "asr-runtime", "asr-ffi", "ml-dsa", "slh-dsa", "ml-kem", "signature", "hmac", "hkdf", "argon2", "sha2", "asr-tpm", "asr-vault-protocol", "asr-vault-service", "asr-attest"]
+reason = "Sealed frames for a channel, with no path to code that signs or derives keys. A worker takes this crate because it must not link any of that."
+
+[[forbid]]
+from = "asr-policy"
+reaches = ["asr-memory", "asr-secrets", "asr-storage", "asr-inspect", "asr-policy-tool", "asr-release", "asr-runtime", "asr-seal", "asr-ffi", "asr-tpm", "asr-vault-protocol", "asr-vault-service", "asr-attest"]
+reason = "Policy parsing reads outside input. It verifies signatures but must never reach vault keys or secret memory; a policy bug must not become a key bug."
+
+[[forbid]]
+from = "asr-secrets"
+reaches = ["asr-policy", "asr-storage", "asr-inspect", "asr-policy-tool", "asr-release", "asr-runtime", "asr-seal", "asr-ffi", "asr-tpm", "asr-vault-protocol", "asr-vault-service", "asr-attest"]
+reason = "The vault takes its settings as plain values (VaultConfig), mapped by the product from a verified policy. It does not parse policies or binaries, so neither parser is linked into the code that holds keys."
+
+[[forbid]]
+from = "asr-storage"
+reaches = ["asr-policy", "asr-inspect", "asr-policy-tool", "asr-release", "asr-runtime", "asr-seal", "asr-ffi", "asr-tpm", "asr-vault-protocol", "asr-vault-service", "asr-attest"]
+reason = "Storage writes vaults and records to disk. It parses only its own records, never policies or binaries, so neither parser is linked into the code that holds keys and writes them out."
+
+[[forbid]]
+from = "asr-inspect"
+reaches = ["asr-memory", "asr-primitives", "asr-crypto", "asr-policy", "asr-secrets", "asr-storage", "asr-policy-tool", "asr-release", "asr-runtime", "asr-seal", "asr-ffi", "asr-tpm", "asr-vault-protocol", "asr-vault-service", "asr-attest"]
+reason = "The artefact inspector parses untrusted binaries in build pipelines. It needs no secret, key or crypto code, and must not have any to expose."
+
+[[forbid]]
+from = "asr-policy-tool"
+reaches = ["asr-secrets", "asr-storage", "asr-inspect", "asr-release", "asr-runtime", "asr-seal", "asr-ffi", "asr-tpm", "asr-vault-protocol", "asr-vault-service", "asr-attest"]
+reason = "The policy CLI signs with a seed held in secret memory; it has no use for vaults or the binary parser."
+
+[[forbid]]
+from = "asr-release"
+reaches = ["asr-memory", "asr-policy", "asr-secrets", "asr-storage", "asr-inspect", "asr-policy-tool", "asr-runtime", "asr-seal", "asr-ffi", "asr-tpm", "asr-vault-protocol", "asr-vault-service", "asr-attest"]
+reason = "The release check reads files that anyone who can write the install folder controls. It verifies signatures and holds no key, and asr-release-check runs it as root in front of a program, so nothing that keeps or uses a secret is linked into it."
+
+[[forbid]]
+from = "asr-tpm"
+reaches = ["asr-policy", "asr-secrets", "asr-storage", "asr-inspect", "asr-policy-tool", "asr-release", "asr-runtime", "asr-seal", "asr-ffi", "asr-vault-protocol", "asr-vault-service", "asr-attest"]
+reason = "The host's TPM, spoken to in plain bytes, in the process that holds the keys. It parses the TPM's answers and one file of its own. A store meets it only through asr_core::StoreAnchor, so neither is linked into the other."
+
+[[forbid]]
+from = "asr-attest"
+reaches = ["asr-policy", "asr-secrets", "asr-storage", "asr-inspect", "asr-policy-tool", "asr-release", "asr-runtime", "asr-seal", "asr-ffi", "asr-vault-protocol", "asr-vault-service"]
+reason = "A host's quote and a verifier's check of it. The verifier reads what a host that may be bad sends, and holds a key and a part for each host, so it links nothing else that parses. That its side links no asr-tpm is a test of the crate: this file sees both sides at once."
+
+[[forbid]]
+from = "asr-vault-protocol"
+reaches = ["asr-memory", "asr-primitives", "asr-crypto", "asr-policy", "asr-secrets", "asr-storage", "asr-inspect", "asr-policy-tool", "asr-release", "asr-runtime", "asr-seal", "asr-ffi", "asr-tpm", "asr-vault-service", "ml-dsa", "slh-dsa", "ml-kem", "aes-gcm-siv", "aes", "hmac", "hkdf", "argon2", "sha2", "asr-attest"]
+reason = "The product's side of its vault, with no path to code that uses a key: a process that takes this crate has nothing to sign with, whatever it is made to do."
+
+[[forbid]]
+from = "asr-vault-service"
+reaches = ["asr-policy", "asr-secrets", "asr-storage", "asr-inspect", "asr-policy-tool", "asr-release", "asr-runtime", "asr-seal", "asr-ffi", "asr-attest"]
+reason = "The vault holds a product's keys and answers whoever took over the product. It parses frames and key rows and nothing else: no policy file, store or binary parser. The program calls asr_runtime::start before it makes a Service."
+
+[[forbid]]
+from = "asr-runtime"
+reaches = ["asr-inspect", "asr-policy-tool", "asr-seal", "asr-ffi", "asr-vault-service", "asr-attest"]
+reason = "The runtime a product links holds keys. It must not link the binary parser or the offline signing tool."
+
+[[forbid]]
+from = "asr-ffi"
+reaches = ["asr-inspect", "asr-policy-tool", "asr-seal", "asr-vault-service", "asr-attest"]
+reason = "The C ABI holds keys. It must not link the binary parser or the offline signing tool."
+
+[[restrict]]
+crates = ["asr-runtime"]
+direct_dependents = ["asr-ffi"]
+reason = "Start-up is for the product: a Rust product calls it from its own code, and inside the workspace only the C ABI calls it for a C, C++ or Go product."
+
+[[restrict]]
+crates = ["asr-release"]
+direct_dependents = ["asr-runtime"]
+reason = "A product's program is checked as it starts, once, by asr_runtime::start, or by its unit with asr-release-check. No other crate decides what counts as genuine."
+
+[[restrict]]
+crates = ["asr-primitives"]
+direct_dependents = ["asr-crypto"]
+reason = "Inside the workspace, a crate that may link asr-crypto takes SHA-384 and randomness from there, so there is one path to them. asr-primitives is for a product's crate that may not link asr-crypto. A crate here that needs it directly asks first."

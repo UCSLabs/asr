@@ -1,0 +1,21 @@
+[package]
+name = "asr-release"
+description = "ASR release check: is the running program the one the signed Release lists"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+asr-core.workspace = true
+# `slh-dsa`: the Release root key is SLH-DSA-SHA2-256s. Verify only: this crate
+# holds no key and signs nothing.
+asr-crypto = { workspace = true, features = ["slh-dsa"] }
+
+# The program a unit runs first, for a process that does not start through asr-runtime.
+[[bin]]
+name = "asr-release-check"
+path = "src/main.rs"

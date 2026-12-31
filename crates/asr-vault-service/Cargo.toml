@@ -1,0 +1,29 @@
+[package]
+name = "asr-vault-service"
+description = "ASR vault service: a product's keys in a process of their own, which gives out results and never a key"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# A library: the program is the product's, because only the product knows its policy. It does not start itself: the program calls asr_runtime::start first.
+[dependencies]
+asr-core.workspace = true
+asr-memory.workspace = true
+asr-crypto = { workspace = true, features = ["key-wrap"] }
+asr-vault-protocol.workspace = true
+zeroize.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix.workspace = true
+
+[dev-dependencies]
+# The tests hold keys as a product's vault does: in secret memory. `examples/vault.rs` starts as a
+# product's program does.
+asr-memory = { workspace = true, features = ["guarded-memory"] }
+asr-policy.workspace = true
+asr-runtime = { workspace = true, features = ["guarded-memory"] }
+asr-storage.workspace = true

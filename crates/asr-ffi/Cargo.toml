@@ -1,0 +1,66 @@
+[package]
+name = "asr-ffi"
+description = "ASR's C ABI (include/asr.h): opaque objects, borrowed inputs, no secret in caller memory"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# A static and a shared library for C, C++ and Go products. No rlib: no
+# Rust crate links this one (crate-boundaries.toml).
+[lib]
+crate-type = ["staticlib", "cdylib"]
+
+# The workspace's lints, with unsafe_code lowered to deny and the unsafe documentation lints
+# denied. Every other lint is the
+# workspace's, at the same level: keep the two lists in step.
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+unreachable = "deny"
+indexing_slicing = "deny"
+mem_forget = "deny"
+undocumented_unsafe_blocks = "deny"
+multiple_unsafe_ops_per_block = "deny"
+missing_safety_doc = "deny"
+
+# Only asr-core, asr-runtime, asr-secrets and asr-storage, and asr-memory and
+# asr-policy for the types of the Rust API this calls. The one third-party crate is windows-sys,
+# on Windows only, for core-dump suppression. No build script, no C
+# code.
+[dependencies]
+asr-core.workspace = true
+asr-memory.workspace = true
+asr-policy.workspace = true
+asr-runtime.workspace = true
+asr-secrets.workspace = true
+asr-storage.workspace = true
+
+# These features, and no others. The version is the one already in the lock file, through
+# region.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_ErrorReporting",
+    "Win32_System_Threading",
+] }
+
+# Guarded and secret-memory buffers for a policy that requires them, as asr-runtime's
+# feature. Off by default, as there.
+[features]
+guarded-memory = ["asr-runtime/guarded-memory"]
+
+# Throwaway SLH-DSA keys to sign test policies with, in the unit tests and in the C test
+# program's fixtures (examples/c_test_fixtures.rs). Never in the library.
+[dev-dependencies]
+asr-crypto = { workspace = true, features = ["slh-dsa"] }

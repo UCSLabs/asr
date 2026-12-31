@@ -1,0 +1,4 @@
+format: ucslabs-release-binaries-v1
+project: a-1
+binary: 000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 /usr/bin/a
+binary: ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff /usr/bin/a

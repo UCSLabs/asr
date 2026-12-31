@@ -1,0 +1,173 @@
+[package]
+name = "asr-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+# Not a member of the workspace, so `cargo test --locked` and `cargo deny` at the root never see it.
+[workspace]
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+# Exact version: the fuzzing engine is part of the supply chain. Its licence is
+# "(MIT OR Apache-2.0) AND NCSA", and this crate is outside the workspace, so cargo-deny never
+# sees it. It is never part of a release. Bump the version in a reviewed commit.
+libfuzzer-sys = "=0.4.13"
+asr-core = { path = "../crates/asr-core" }
+# `slh-dsa`: the policy signature target's anchor is an SLH-DSA-SHA2-256s key.
+# `ml-kem`: the kem_unwrap target unwraps keys wrapped under ML-KEM-1024.
+# `x509`: the x509_verify target's certificate key.
+# `key-wrap`: the key_unwrap target opens keys sealed under a symmetric key.
+asr-crypto = { path = "../crates/asr-crypto", features = ["slh-dsa", "ml-kem", "x509", "key-wrap"] }
+asr-memory = { path = "../crates/asr-memory" }
+asr-policy = { path = "../crates/asr-policy" }
+asr-secrets = { path = "../crates/asr-secrets" }
+asr-inspect = { path = "../crates/asr-inspect" }
+asr-storage = { path = "../crates/asr-storage" }
+asr-seal = { path = "../crates/asr-seal" }
+asr-release = { path = "../crates/asr-release" }
+asr-tpm = { path = "../crates/asr-tpm" }
+# Neither side of it: only what both read.
+asr-attest = { path = "../crates/asr-attest" }
+asr-vault-protocol = { path = "../crates/asr-vault-protocol" }
+
+# Every parser of outside input in ASR: policy files, detached policy signatures, encrypted
+# objects, stored keyrings, binaries under inspection, the inspector's requirements files, the
+# storage records (a vault's state record and the policy floor), JOSE signature verification
+# (a JWS Signing Input and a signature), and keys wrapped under ML-KEM-1024 (and
+# ML-KEM-1024 encapsulation keys), and X.509 signature verification (a DER body and a
+# signature), and keys sealed under a symmetric key, and the sealed
+# frames of a channel, and the text files of an installed Release, and what
+# goes over the socket of a vault process, and a TPM's answers, and what a host and
+# its verifier send each other, the TPM's statement and the kernel's list in it included.
+[[bin]]
+name = "policy_parse"
+path = "fuzz_targets/policy_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "policy_signature"
+path = "fuzz_targets/policy_signature.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "object_open"
+path = "fuzz_targets/object_open.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "keyring_open"
+path = "fuzz_targets/keyring_open.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "artefact_inspect"
+path = "fuzz_targets/artefact_inspect.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "artefact_requirements"
+path = "fuzz_targets/artefact_requirements.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "storage_records"
+path = "fuzz_targets/storage_records.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "jose_verify"
+path = "fuzz_targets/jose_verify.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "kem_unwrap"
+path = "fuzz_targets/kem_unwrap.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "key_unwrap"
+path = "fuzz_targets/key_unwrap.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "frame_open"
+path = "fuzz_targets/frame_open.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "x509_verify"
+path = "fuzz_targets/x509_verify.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "release_files"
+path = "fuzz_targets/release_files.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "attest_messages"
+path = "fuzz_targets/attest_messages.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tpm_answers"
+path = "fuzz_targets/tpm_answers.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "vault_frames"
+path = "fuzz_targets/vault_frames.rs"
+test = false
+doc = false
+bench = false
+
+# The same floor as the workspace (../Cargo.toml): this crate is outside it, so it repeats the
+# lints. The test allowances are in clippy.toml.
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+unreachable = "deny"
+indexing_slicing = "deny"
+mem_forget = "deny"

@@ -1,0 +1,30 @@
+[package]
+name = "asr-attest"
+description = "ASR attestation: a host proves to a verifier of ours how it started, and gets the part that opens its root key"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# Two sides, and no program needs both. The verifier links no TPM code.
+[features]
+host = ["dep:asr-tpm"]
+verifier = []
+
+[dependencies]
+asr-core.workspace = true
+asr-memory.workspace = true
+asr-crypto = { workspace = true, features = ["key-wrap", "ml-kem"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+asr-tpm = { workspace = true, optional = true }
+
+# Both sides, so that every test and lint of the workspace sees them.
+[dev-dependencies]
+asr-attest = { path = ".", features = ["host", "verifier"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+asr-tpm = { workspace = true, features = ["test-hooks"] }
