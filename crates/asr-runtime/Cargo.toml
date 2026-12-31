@@ -1,0 +1,40 @@
+[package]
+name = "asr-runtime"
+description = "ASR start-up for a product: verify its policy, harden the process, probe and check capabilities, build vault settings"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+asr-core.workspace = true
+asr-memory.workspace = true
+asr-crypto.workspace = true
+asr-policy.workspace = true
+# The check that the running program is the one its signed Release lists.
+asr-release.workspace = true
+# The probe of the host's TPM.
+asr-tpm.workspace = true
+# The probe of the product's vault process. It reaches no code that uses a key.
+asr-vault-protocol.workspace = true
+asr-secrets.workspace = true
+# The policy floor, which `start` applies and raises itself.
+asr-storage.workspace = true
+
+# Guarded and secret-memory buffers, for a policy that requires `guarded-allocation` or
+# `secret-memory`. Off by default: without it neither is built, both report
+# NotImplemented, and `start` refuses a policy that requires either.
+[features]
+guarded-memory = ["asr-memory/guarded-memory"]
+
+# ASR's own tests build the guarded code, and use its test hook (CI tests the feature).
+# They build ML-KEM-1024 too (`asr-crypto`'s `ml-kem` feature), which no crate here turns
+# on otherwise, and its certificate keys (`x509`) and its
+# symmetric key wrap (`key-wrap`) and the check of a platform's keys (`platform-key`): a workspace test run unifies these features into every crate's tests, so
+# `asr-crypto`'s own unit tests and self-test run with it.
+[dev-dependencies]
+asr-memory = { workspace = true, features = ["guarded-memory", "test-hooks"] }
+asr-crypto = { workspace = true, features = ["key-wrap", "ml-kem", "platform-key", "x509"] }

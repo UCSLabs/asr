@@ -1,0 +1,20 @@
+[package]
+name = "asr-seal"
+description = "ASR frame sealing: AES-256-GCM-SIV under one key for each direction of a channel and a counter as the nonce, with no signing code"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# Nothing that signs, derives keys or parses belongs here (crate-boundaries.toml).
+[dependencies]
+asr-core.workspace = true
+asr-memory.workspace = true
+aes-gcm-siv.workspace = true
+# Named only to switch on their `zeroize` features (see the workspace manifest); the code does
+# not call them.
+aes.workspace = true
+polyval.workspace = true

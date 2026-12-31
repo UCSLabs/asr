@@ -1,0 +1,4 @@
+format: ucslabs-release-installed-root-v1
+root-generation: 2
+root-public-key: MFAwCwYJYIZIAWUDBAMYA0EAoqKioqKioqKioqKioqKioqKioqKioqKioqKioqKioqJ2OY3iVpn2wJ1In1Egl1oInQgcQ5riJfLX8baIQ+KsOw==
+root-fingerprint: sha384:76d0322fcfbbadff1919e185d4e87a19dee95f02a1be6ba7102f4911a36ed8dfef107439162322b3a18bcbd92890a197

@@ -1,0 +1,84 @@
+# The unit of the example vault (vault.rs). A product's own unit starts from this one.
+#
+# The users, once, by the package (sysusers.d):
+#   u example-vault - "Example vault"
+#   u example-app   - "Example product"
+#   u example-mover - "Example tool that moves key rows to a new root"
+# Each gets a group of its own name. Put nobody else in those of the last two: whoever is in one can keep
+# that user from being answered. The folders of the sockets are made by the package too, from
+# example-vault.tmpfiles.conf (tmpfiles.d): the vault may not give a folder to a group that it is not in.
+#
+# The root key, once. Every key row opens only under it, so it is made offline and copied before it is
+# sealed to a host (docs/vault-process.md, "The root and its copy"). On a machine without a network:
+#   (umask 077; head -c32 /dev/urandom > vault-root-1)
+# then two copies on media that stay offline, each read back and compared (cmp). On the host, from a
+# copy (sealed to the host: with a TPM if there is one, which this file does not check, and to a file of
+# the host's otherwise):
+#   systemd-creds encrypt --name=vault-root-1 /media/copy/vault-root-1 /etc/example/vault-root-1.cred
+#   systemd-creds decrypt --name=vault-root-1 /etc/example/vault-root-1.cred - | cmp - /media/copy/vault-root-1
+# For a test by hand alone, whose keys may be lost:
+#   head -c32 /dev/urandom | systemd-creds encrypt --name=vault-root-1 - /etc/example/vault-root-1.cred
+[Unit]
+Description=Example vault
+# A vault that was restarted has fresh rates, so it must not be made to restart itself without end: the
+# fifth start in ten minutes is the last. Then it stays down, and so does what needs a key, until root
+# has looked why (systemctl reset-failed, then start). The default, 5 in 10 seconds, is never reached
+# with RestartSec= below.
+StartLimitIntervalSec=10min
+StartLimitBurst=5
+
+[Service]
+Type=exec
+User=example-vault
+ExecStart=/usr/libexec/example-vault
+LoadCredentialEncrypted=vault-root-1:/etc/example/vault-root-1.cred
+# The policy floor of asr_runtime::start.
+StateDirectory=example-vault
+StateDirectoryMode=0700
+# The folders of its sockets, one for each caller. It writes nowhere else.
+ReadWritePaths=/run/example-vault-app /run/example-vault-mover
+UMask=0077
+Restart=on-failure
+# Nobody but root may restart it, for the same reason. By itself it does so five seconds after a failure,
+# up to the limit above.
+RestartSec=5s
+
+# Policy::memory().locked of the example is 7.4 MiB with pages of 4 KiB: three pages for each key, and
+# whole pages and two more for each piece of data. The rest is room. The vault does not start with less.
+LimitMEMLOCK=64M
+LimitCORE=0
+
+# It needs its sockets and nothing else: no network, no device, no other process, no file to write.
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectProc=invisible
+ProcSubset=pid
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RemoveIPC=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service memfd_secret
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+# More than all connections of all callers (9), a thread for each caller (2), and the program's own (2).
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target

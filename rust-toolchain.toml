@@ -1,0 +1,5 @@
+# The exact toolchain for this workspace, never `stable`. It keeps the build
+# reproducible.
+[toolchain]
+channel = "1.100.1"
+components = ["clippy", "rustfmt"]

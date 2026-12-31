@@ -1,0 +1,5 @@
+# A key wrapped in format version 2 of asr_crypto::key_wrap, made without ASR on 2026-12-30:
+# HKDF-SHA-384 and the labels by Python 3's hmac and hashlib, AES-256-GCM-SIV by OpenSSL 4 through
+# the Python package cryptography 51.0.1. TEST ONLY values: wrapping key 32 x 0x11, salt 32 x 0x22,
+# context ucslabs-asr/kem-wrap/test/v1, associated data device-0001, key the bytes 0 to 53.
+4153524b020103000222222222222222222222222222222222222222222222222222222222222222220f3f0e9aaa1873dce43434c108dd5945e198d18893e398357cfd829b771e960e72fcb13e64198edc94d4dafbe3ec29fd4f0aeb742e5402f835791c7848f07e952fa7d9844953

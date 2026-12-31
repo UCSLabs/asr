@@ -1,0 +1,138 @@
+[workspace]
+resolver = "3"
+# Listed by name: the glob `crates/*` fails on Windows.
+members = [
+    "crates/asr-core",
+    "crates/asr-memory",
+    "crates/asr-primitives",
+    "crates/asr-crypto",
+    "crates/asr-seal",
+    "crates/asr-policy",
+    "crates/asr-secrets",
+    "crates/asr-storage",
+    "crates/asr-inspect",
+    "crates/asr-policy-tool",
+    "crates/asr-release",
+    "crates/asr-tpm",
+    "crates/asr-attest",
+    "crates/asr-vault-protocol",
+    "crates/asr-vault-service",
+    "crates/asr-runtime",
+    "crates/asr-ffi",
+]
+
+# ASR is versioned on its own. The version is the runtime's, not a
+# consumer's; the stable compatibility contract is `asr_core::ABI_VERSION`.
+[workspace.package]
+version = "0.4.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+# Third-party dependencies, declared once so every crate uses the same version. Each was
+# reviewed before it was taken. Add no other crate without a review.
+#
+# Cryptography is post-quantum only, with AES-256 and SHA-384 or stronger, pure Rust (no C or assembly crypto library). No
+# RSA, ECDSA, ECDH, Ed25519, X25519 or P-curve crate may be added (deny.toml bans them).
+[workspace.dependencies]
+# Memory
+zeroize = { version = "1.9.2", default-features = false, features = ["alloc"] }
+subtle = { version = "2.6.1", default-features = false, features = ["std"] }
+region = { version = "4.0.2", default-features = false, features = ["std"] }
+rustix = { version = "1.1.6", default-features = false, features = ["std", "process", "thread", "mm"] }
+# The memfd_secret system call, which neither glibc nor rustix wraps, in asr-memory's guarded.rs
+# only, on Linux only, behind its off-by-default `guarded-memory` feature.
+# Already in the graph through region, rustix and getrandom.
+libc = { version = "0.2.191", default-features = false }
+# Cryptography (RustCrypto, pure Rust)
+# AES-256-GCM-SIV (RFC 8452). The crate's own `zeroize` feature wipes
+# only its derived subkeys; the wiping of the AES key schedule and of the POLYVAL state is the
+# `zeroize` feature of `aes` and `polyval`, which `aes-gcm-siv` does not turn on, so they are
+# named here for that. They add no crate: both are already in the graph through `aes-gcm-siv`.
+# They must stay on the lines `aes-gcm-siv` uses (Cargo unifies features only within one). If a
+# bump of `aes-gcm-siv` moved it to another `aes` or `polyval` line, the graph would hold two
+# versions and `cargo deny check bans` would fail, because `deny.toml` sets
+# `multiple-versions = "deny"` and skips neither crate; move these two with it.
+aes-gcm-siv = { version = "0.12.1", default-features = false, features = ["aes", "zeroize"] }
+aes = { version = "0.9.4", default-features = false, features = ["zeroize"] }
+polyval = { version = "0.7.3", default-features = false, features = ["zeroize"] }
+# `zeroize` wipes the hash state and the block buffer on drop: HMAC and HKDF put a key through both. It does not reach every copy (docs/known-limitations.md, "Inherent limits").
+sha2 = { version = "0.11.3", default-features = false, features = ["zeroize"] }
+hmac = { version = "0.13.0", default-features = false, features = ["zeroize"] }
+hkdf = { version = "0.13.0", default-features = false }
+ml-dsa = { version = "0.1.2", default-features = false, features = ["alloc", "zeroize", "rand_core"] }
+# SLH-DSA-SHA2-256s (FIPS 205) for policy signatures: a policy key is a root.
+# Only `asr-crypto`'s `slh-dsa` feature brings it in. ASR's policy crates turn that on; a product that takes `asr-crypto` without it does not get it through
+# `asr-crypto`. Default features off (no `alloc`, no `pkcs8/alloc`); `zeroize` wipes the signing key's
+# SK.seed and SK.prf on drop.
+# Pinned exactly: ASR builds a key from its three seeds with `slh_keygen_internal` (FIPS 205
+# Algorithm 18), which the crate publishes but hides from its docs, so a new version is reviewed before it is taken.
+slh-dsa = { version = "=0.2.0", default-features = false, features = ["zeroize"] }
+# ML-KEM-1024 (FIPS 203) key encapsulation, and wrapping keys under it (`asr_crypto::kem`). `alloc` keeps the decapsulation key's secret parts in the heap behind
+# the crate's own boxes (and caches the public matrix), as `ml-dsa`'s does; `zeroize` wipes them on
+# drop. Pinned exactly: 0.3.8 added runtime-detected AVX2 and NEON code with `unsafe` (2026-12-12),
+# which 0.3.7 does not have, and ASR calls `EncapsulationKey::encapsulate_deterministic`, which the
+# crate publishes but hides from its docs without its `hazmat` feature, so ASR draws `m` from its
+# own random source. A new version is reviewed before it is taken.
+ml-kem = { version = "=0.3.7", default-features = false, features = ["alloc", "zeroize"] }
+# Named only to switch on its `zeroize` feature, which `ml-kem` does not: SHA3-512 (FIPS 203's G)
+# hashes `d` and `m`, so its state holds secrets, and with the feature it is wiped on drop. It adds
+# no crate: `ml-kem` brings it. `shake`, which hashes `z` and the noise seed (J and PRF), is already
+# wiped: `ml-dsa`'s `zeroize` feature turns on `shake`'s.
+sha3 = { version = "0.12.0", default-features = false, features = ["zeroize"] }
+argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "zeroize"] }
+getrandom = { version = "0.4.3", default-features = false, features = ["sys_rng"] }
+# Policy files
+serde = { version = "1.0.230", default-features = false, features = ["std", "derive"] }
+toml = { version = "1.2.3", default-features = false, features = ["std", "parse", "serde"] }
+# Compiled-artefact inspection (read only)
+object = { version = "0.41.0", default-features = false, features = ["std", "read_core", "elf", "pe", "macho"] }
+
+# Workspace crates
+asr-core = { path = "crates/asr-core" }
+asr-memory = { path = "crates/asr-memory" }
+asr-primitives = { path = "crates/asr-primitives" }
+asr-crypto = { path = "crates/asr-crypto" }
+asr-seal = { path = "crates/asr-seal" }
+asr-policy = { path = "crates/asr-policy" }
+asr-secrets = { path = "crates/asr-secrets" }
+asr-storage = { path = "crates/asr-storage" }
+asr-release = { path = "crates/asr-release" }
+asr-tpm = { path = "crates/asr-tpm" }
+asr-vault-protocol = { path = "crates/asr-vault-protocol" }
+asr-runtime = { path = "crates/asr-runtime" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+# A panic on outside input is a denial of service; return a typed error instead. The test
+# allowances are in clippy.toml, never in source.
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+unreachable = "deny"
+indexing_slicing = "deny"
+mem_forget = "deny"
+
+# An overflow stops the operation instead of producing a wrapped length or count. Release builds keep symbols out of the binary; separate debug info is a build-tool
+# concern.
+[profile.release]
+overflow-checks = true
+
+# Optimise third-party code in debug and test builds: Argon2id at the policy floor (64 MiB, three
+# passes) and ML-DSA take seconds unoptimised. ASR's own crates stay at opt-level 0, but for
+# asr-crypto.
+[profile.dev.package."*"]
+opt-level = 2
+
+# asr-crypto too: `slh-dsa` is generic over its parameter set, so its code is compiled in the crate
+# that names `Sha2_256s`, which is asr-crypto, at asr-crypto's level. At opt-level 0 one
+# SLH-DSA-SHA2-256s signature takes about 3 s and the self-test about 0.3 s; at 2, 0.3 s and 30 ms
+# (2026-12-11, Windows). Debug assertions and overflow checks stay on, as for every crate here.
+[profile.dev.package.asr-crypto]
+opt-level = 2

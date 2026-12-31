@@ -1,0 +1,4 @@
+format: ucslabs-release-binaries-v1
+project: demo
+binary: feab96e52c06571f2a7e0890e2030b8a8f660d3c3a770f6e710e2c729a5b890610b538a185f5465fd7801380beb01862 /usr/bin/demo
+binary: 42265fdb14be1516c8a4e8e5b9fafa62eaf0c100cf038fc5d179e270e496910a221d8c611c29143e64959ec98057c109 /usr/libexec/demo-worker

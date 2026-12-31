@@ -1,0 +1,141 @@
+# cargo-deny policy for the ASR workspace.
+#
+# This file is policy. Every relaxation (an ignore, an exception, a skip, a new licence, a removed
+# ban) is a dependency-review decision with a reason on the entry. Do not loosen a level to make a
+# build pass.
+
+[graph]
+# ASR is built for servers and clients, so the graph of every supported desktop and server
+# platform is checked, not only the one CI builds on.
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+    "aarch64-apple-darwin",
+]
+all-features = true
+
+[advisories]
+# Anything the RustSec database flags fails the build, not only known vulnerabilities.
+yanked = "deny"
+unmaintained = "all"
+unsound = "all"
+# An ignore needs the advisory ID and a written reason with a review date.
+ignore = []
+
+[licenses]
+# Permissive licences only: ASR is MIT (LICENSE). No copyleft, and no missing or unrecognised
+# licence.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "Unicode-3.0",
+]
+confidence-threshold = 0.93
+exceptions = []
+
+[licenses.private]
+# Our own crates are checked too.
+ignore = false
+
+[bans]
+# Two versions of one crate are two sets of code to review.
+multiple-versions = "deny"
+wildcards = "deny"
+allow-wildcard-paths = true
+highlight = "all"
+workspace-default-features = "allow"
+external-default-features = "allow"
+# The cryptography ASR uses is RustCrypto, pure Rust: aes-gcm-siv (with aes, ctr, polyval), sha2,
+# hmac, hkdf, ml-dsa (with shake, keccak), ml-kem (with sha3, kem, module-lattice; below), argon2
+# (with blake2), getrandom, subtle and zeroize.
+# Each was reviewed before it was taken. None of ml-dsa, slh-dsa, ml-kem and aes-gcm-siv has had an
+# independent audit (docs/known-limitations.md).
+#
+# aes-gcm-siv replaced aes-gcm. aes-gcm and ghash are not in the graph any more, and are banned below
+# so that nothing brings plain AES-GCM back.
+#
+# Everything below is banned outright: classical public-key cryptography, C or
+# assembly crypto libraries, TLS stacks (ASR does no TLS), and crypto or authentication crates
+# nobody has reviewed for ASR. The list is a tripwire, not a proof; the dependency review stays
+# the real control. It also bans transitive use, which is the point.
+deny = [
+    # Classical public-key cryptography (treated as broken).
+    { crate = "rsa", reason = "classical" },
+    { crate = "dsa", reason = "classical" },
+    { crate = "p256", reason = "classical" },
+    { crate = "p384", reason = "classical" },
+    { crate = "p521", reason = "classical" },
+    { crate = "k256", reason = "classical" },
+    { crate = "ecdsa", reason = "classical" },
+    { crate = "elliptic-curve", reason = "classical" },
+    { crate = "ed25519", reason = "classical" },
+    { crate = "ed25519-dalek", reason = "classical" },
+    { crate = "x25519-dalek", reason = "classical" },
+    { crate = "curve25519-dalek", reason = "classical" },
+    { crate = "x509-parser", reason = "certificates are classical today" },
+    { crate = "x509-cert", reason = "certificates are classical today" },
+    # C or assembly crypto libraries, and TLS stacks. ASR's crypto is pure Rust.
+    { crate = "openssl", reason = "C crypto library" },
+    { crate = "openssl-sys", reason = "C crypto library" },
+    { crate = "openssl-src", reason = "C crypto library" },
+    { crate = "boring", reason = "C crypto library" },
+    { crate = "boring-sys", reason = "C crypto library" },
+    { crate = "aws-lc-rs", reason = "C crypto library" },
+    { crate = "aws-lc-sys", reason = "C crypto library" },
+    { crate = "ring", reason = "C and assembly crypto library" },
+    { crate = "native-tls", reason = "TLS stack; ASR does no TLS" },
+    { crate = "rustls", reason = "TLS stack; ASR does no TLS" },
+    { crate = "rustls-webpki", reason = "TLS stack; ASR does no TLS" },
+    { crate = "tokio-rustls", reason = "TLS stack; ASR does no TLS" },
+    { crate = "webpki", reason = "TLS stack; ASR does no TLS" },
+    # Primitives outside ASR's algorithm set (docs/crypto-design.md). Each needs a review first.
+    { crate = "sha1", reason = "weak hash; TOTP needs a recorded exception first" },
+    { crate = "md-5", reason = "broken hash" },
+    { crate = "md5", reason = "broken hash" },
+    { crate = "blake3", reason = "not reviewed for ASR" },
+    { crate = "chacha20", reason = "not in ASR's algorithm set (AES-256-GCM-SIV only)" },
+    { crate = "chacha20poly1305", reason = "not in ASR's algorithm set (AES-256-GCM-SIV only)" },
+    { crate = "aes-gcm", reason = "retired for AES-256-GCM-SIV; the formats refuse AES-GCM" },
+    { crate = "ghash", reason = "only aes-gcm used it; retired with it" },
+    { crate = "aes-siv", reason = "not reviewed for ASR (AES-SIV, RFC 5297, is not AES-GCM-SIV)" },
+    { crate = "pqcrypto", reason = "C bindings" },
+    { crate = "oqs", reason = "C bindings" },
+    { crate = "oqs-sys", reason = "C bindings" },
+    { crate = "bcrypt", reason = "not in ASR's algorithm set (Argon2id only)" },
+    { crate = "scrypt", reason = "not in ASR's algorithm set (Argon2id only)" },
+    { crate = "pbkdf2", reason = "not in ASR's algorithm set (Argon2id only)" },
+    { crate = "password-hash", reason = "ASR stores no PHC strings" },
+    # Authentication protocols are the products' business, not ASR's.
+    { crate = "jsonwebtoken", reason = "auth protocol, out of scope" },
+    { crate = "josekit", reason = "auth protocol, out of scope" },
+    { crate = "oauth2", reason = "auth protocol, out of scope" },
+    { crate = "openidconnect", reason = "auth protocol, out of scope" },
+    { crate = "opaque-ke", reason = "auth protocol, out of scope" },
+    { crate = "totp-rs", reason = "auth protocol, out of scope" },
+    { crate = "webauthn-rs", reason = "auth protocol, out of scope" },
+    { crate = "samael", reason = "auth protocol, out of scope" },
+]
+skip = [
+    # zerocopy-derive 0.8.66 (slh-dsa -> zerocopy -> zerocopy-derive) takes syn 2; serde_derive
+    # takes syn 3. syn is a procedural-macro library: it runs while the build runs and is in no
+    # binary. Remove this entry
+    # when zerocopy-derive moves to syn 3 (slh-dsa 0.2.0).
+    { crate = "syn@2.0.119", reason = "build-time macro code only; pulled in by slh-dsa's zerocopy-derive" },
+]
+skip-tree = []
+
+[sources]
+# crates.io only. No git dependency, no other registry.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
+
+[sources.allow-org]
+github = []
+gitlab = []
+bitbucket = []

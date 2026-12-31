@@ -1,0 +1,23 @@
+[package]
+name = "asr-policy-tool"
+description = "ASR policy tool: validate, sign offline and verify product security policies"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+asr-core.workspace = true
+# It makes and uses SLH-DSA-SHA2-256s policy keys.
+asr-crypto = { workspace = true, features = ["slh-dsa"] }
+asr-policy.workspace = true
+asr-memory.workspace = true
+
+[[bin]]
+name = "asr-policy"
+path = "src/main.rs"
+# Not documented: its doc output would land on asr-policy's (the library), as cargo warns.
+doc = false

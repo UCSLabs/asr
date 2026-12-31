@@ -1,0 +1,9 @@
+# Clippy configuration. The lints themselves are set once, in [workspace.lints.clippy] in
+# Cargo.toml, and never suppressed in source.
+#
+# The test allowances of the standard's floor. They cover `#[test]` functions and `#[cfg(test)]`
+# modules, not helper functions in an integration test under `tests/`: those return `Result`.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-indexing-slicing-in-tests = true

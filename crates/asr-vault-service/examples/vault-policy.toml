@@ -1,0 +1,51 @@
+# The policy of the example vault. A product's is for production, and signed.
+schema = 1
+
+[policy]
+id = "example-vault"
+version = 1
+mode = "development"
+
+[product]
+name = "example"
+trust-domain = "infrastructure"
+profile = "P0"
+
+[build]
+require-compiler-hardening = true
+require-release-signing = true
+require-dependency-verification = true
+generate-sbom = true
+
+[build.artefact]
+elf = ["pie", "nx", "wx-segments-absent", "full-relro"]
+pe = ["pie", "nx", "high-entropy-aslr", "wx-segments-absent"]
+macho = ["pie", "nx", "wx-segments-absent"]
+
+[runtime]
+require-capabilities = ["zeroize-on-drop", "memory-lock", "software-crypto", "secret-memory", "core-dump-suppression"]
+memory-lock = "required"
+# At least what Policy::memory() says in vault.rs: 8 connections of 64 keys and 64 KiB of data, and one
+# of 64 keys.
+max-sensitive-bytes = 1048576
+max-secret-buffers = 1024
+session-idle-seconds = 300
+session-max-seconds = 28800
+
+[cryptography]
+allowed-providers = ["software"]
+prefer-hardware-provider = true
+allow-raw-private-key-export = false
+allow-implicit-downgrade = false
+password-kdf = { memory-kib = 65536, iterations = 3, parallelism = 1 }
+max-wraps-per-key = 1000000
+
+[response]
+verified-integrity-failure = "reject"
+authentication-failure-limit = 5
+preserve-encrypted-storage = true
+preserve-audit-records = true
+
+[deployment]
+require = ["disk-encryption"]
+prefer = ["tpm2"]

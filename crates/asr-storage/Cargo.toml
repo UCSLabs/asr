@@ -1,0 +1,16 @@
+[package]
+name = "asr-storage"
+description = "ASR storage: one vault per folder, written atomically, with its counters and a state record that catches a keyring out of step"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+asr-core.workspace = true
+asr-memory.workspace = true
+asr-crypto.workspace = true
+asr-secrets.workspace = true

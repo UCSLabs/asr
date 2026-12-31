@@ -1,0 +1,3 @@
+# Signed bytes: a changed line end would break the signatures.
+* -text
+make.sh text eol=lf
