@@ -18,7 +18,9 @@ credit you in the advisory unless you would rather not be named. We do not pay b
 
 ## Supported versions
 
-Fixes go into the latest version only.
+Fixes go into the latest version only. Each one has an advisory on
+[this repository's list](https://github.com/UCSLabs/asr/security/advisories). If a version on crates.io had the fault, we also send an advisory to
+[RustSec](https://rustsec.org), which `cargo audit` and `cargo deny` read. Version 0.4.0 was never on crates.io.
 
 **ASR is not ready for production.** Nobody independent has reviewed it.
 
@@ -43,6 +45,7 @@ Anything that breaks what ASR promises, for example:
 - Someone who can replace all of a vault's files can put back an older copy of the whole vault, unless the vault is tied to the machine's
   TPM (Linux only).
 - Some protections do not exist on Windows or macOS.
+- `asr-inspect` finds a build that lost a protection. A file made to mislead can pass it.
 - Attestation proves something only to the verifier that shares the key, never to anyone else.
 
 The full list is in [known limitations](docs/known-limitations.md).
