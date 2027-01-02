@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! The product's side of the example vault (`vault.rs`): it asks for what it may have and for what it
 //! may not, and measures what the vault adds to a signature. Run it as the user `example-app`.
 

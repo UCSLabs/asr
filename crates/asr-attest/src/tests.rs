@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! The whole exchange, with both sides and a software TPM.
 //!
 //! They need `swtpm`. Without it they pass and say SKIPPED, unless `ASR_REQUIRE_SWTPM` is set, as in
@@ -5,7 +7,7 @@
 
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use asr_core::{Error, ErrorKind, Identifier, Result};
@@ -13,7 +15,7 @@ use asr_crypto::hash::{hmac_sha384, sha384};
 use asr_crypto::kem::{self, MlKem1024DecapsulationKey, MlKem1024EncapsulationKey};
 use asr_crypto::key_wrap::WrapContext;
 use asr_memory::{BufferKind, LockRequirement, MemoryConfig, SecretBuf, SensitiveMemory};
-use asr_tpm::{Export, HostSeal, Tpm};
+use asr_tpm::{Expected, Export, HostSeal, Tpm};
 
 use crate::host::{self, Connection, Enrolment, Surroundings, Waiting};
 use crate::message::{Evidence, Purpose, Question};
@@ -110,7 +112,13 @@ impl Machine {
     }
 
     fn seal(&self) -> HostSeal {
-        HostSeal::open(&self.dir.join("halves"), self.tpm(), &memory()).unwrap()
+        HostSeal::open(
+            &self.dir.join("halves"),
+            self.tpm(),
+            &memory(),
+            Expected::Any,
+        )
+        .unwrap()
     }
 
     /// Run a program: the kernel adds a line to its list, and extends PCR 10 with it.
@@ -295,10 +303,19 @@ impl Surroundings for Product<'_> {
     }
 }
 
+/// Write a line to the log, for a test that did not run or not all of it, with the test's name. Not
+/// `eprintln!`: the test harness keeps to itself what a passing test prints that way.
+fn to_log(line: &str) {
+    use std::io::Write as _;
+    let test = std::thread::current();
+    let test = test.name().unwrap_or("a test");
+    let _written = writeln!(std::io::stderr().lock(), "{line} ({test})");
+}
+
 /// The tests' lock, or `None` if there is no `swtpm`, which a run that needs one takes for a failure.
 fn alone() -> Option<MutexGuard<'static, ()>> {
     if !cfg!(debug_assertions) {
-        eprintln!("SKIPPED: a build without debug assertions refuses a software TPM");
+        to_log("SKIPPED: a build without debug assertions refuses a software TPM");
         return None;
     }
     if Command::new("swtpm").arg("--version").output().is_err() {
@@ -306,7 +323,7 @@ fn alone() -> Option<MutexGuard<'static, ()>> {
             std::env::var_os("ASR_REQUIRE_SWTPM").is_none(),
             "ASR_REQUIRE_SWTPM is set and swtpm is not installed"
         );
-        eprintln!("SKIPPED: swtpm is not installed");
+        to_log("SKIPPED: swtpm is not installed");
         return None;
     }
     Some(ALONE.lock().unwrap_or_else(PoisonError::into_inner))
@@ -410,8 +427,11 @@ fn an_answer_counts_once_for_one_host_one_verifier_and_one_key() {
         Refusal::NotThisHost
     );
     // With another public key, or a changed value, tag or statement.
-    let mine = MlKem1024DecapsulationKey::from_seed(&[1; 64]).encapsulation_key();
-    let mine = mine.to_bytes();
+    // `'static`, as `changed` takes a closure for an `Evidence` of any lifetime.
+    static MINE: LazyLock<Vec<u8>> = LazyLock::new(|| {
+        let mine = MlKem1024DecapsulationKey::from_seed(&[1; 64]).encapsulation_key();
+        mine.to_bytes()
+    });
     let changed = |change: &dyn Fn(&mut Evidence<'_>)| {
         let asked = host.ask(Purpose::Start);
         let (evidence, _) = host.answer(&asked, &[]);
@@ -420,10 +440,7 @@ fn an_answer_counts_once_for_one_host_one_verifier_and_one_key() {
         first.check(asked, &evidence.encode().unwrap())
     };
     assert!(changed(&|_| ()).is_ok());
-    let exchanged = changed(&|e| {
-        // Outlives the closure: the slice is of the test's own.
-        e.public_key = Box::leak(mine.clone().into_boxed_slice());
-    });
+    let exchanged = changed(&|e| e.public_key = &MINE);
     assert_eq!(exchanged.unwrap_err(), Refusal::OtherQuestion);
     let value = changed(&|e| e.pcrs = &e.pcrs[1..]);
     assert_eq!(value.unwrap_err(), Refusal::OtherQuestion);

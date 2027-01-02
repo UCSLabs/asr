@@ -1,6 +1,8 @@
+/* SPDX-FileCopyrightText: 2026 UCS Labs Limited */
+/* SPDX-License-Identifier: MIT */
+
 /*
  * asr.h: the C ABI of ASR, the Application Security Runtime.
- * SPDX-License-Identifier: MIT
  *
  * Link libasr_ffi.a (static) or libasr_ffi.so (shared). Written by hand: a test compares every
  * function here with the library's exported symbols (tests/c/run.sh) and with src/abi.rs.

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! Mach-O verdicts on synthetic images, on every platform.
 
 use asr_core::ErrorKind;
@@ -247,4 +249,28 @@ fn image_without_segments_is_no_evidence_of_wx() -> TestResult {
     let mut spec = MachoSpec::hardened();
     spec.segments.clear();
     expect(&spec, Property::WxSegmentsAbsent, Finding::NotInspectable)
+}
+
+/// GHSA-9v8h-94c8-9whm.
+/// As in `pe.rs`: musl's loader looks at the two bytes at offset 16 alone. Here they are the number of load
+/// commands, and two or three of them are an ELF's type.
+#[test]
+fn an_image_that_reads_as_elf_too_is_refused() -> TestResult {
+    let hardened = MachoSpec::hardened();
+    let mut x86 = hardened.clone();
+    x86.cputype = 7;
+    for base in [build(&hardened)?, with_32_bit_header(&x86)?] {
+        assert!(inspect(&base).is_ok());
+        for commands in [2_u32, 3] {
+            let mut bytes = base.clone();
+            bytes
+                .get_mut(16..20)
+                .ok_or("short")?
+                .copy_from_slice(&commands.to_le_bytes());
+            let err = inspect(&bytes).err().ok_or("accepted")?;
+            assert_eq!(err.kind(), ErrorKind::InvalidArgument, "{err}");
+            assert!(err.to_string().contains("as an ELF image"), "{err}");
+        }
+    }
+    Ok(())
 }

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! Strict binary encoding helpers: big-endian integers, one-byte length prefixes, checked reads
 //! that never index out of bounds and refuse trailing data.
 

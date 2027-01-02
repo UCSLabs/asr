@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! The test by hand of `asr-tpm` on a host's real TPM ("Before it is called done").
 //! `docs/tpm.md`, "Trying it on a real TPM", says how a person runs it.
 //!
@@ -44,7 +46,7 @@ mod linux {
     use asr_secrets::{IntegrityResponse, SecretClass, VaultConfig};
     use asr_storage::StoredVault;
     use asr_tpm::answer::{Answer, HANDLES, HEADER_LEN, PROPERTIES, capabilities};
-    use asr_tpm::{Export, HostSeal, Tpm};
+    use asr_tpm::{Expected, Export, HostSeal, Tpm};
 
     /// What went wrong, for the person who runs this.
     type Res<T> = Result<T, String>;
@@ -264,7 +266,8 @@ mod linux {
         }
 
         fn open(&self) -> Res<HostSeal> {
-            HostSeal::open(&self.halves(), self.device.tpm()?, &self.device.memory()).map_err(said)
+            let memory = self.device.memory();
+            HostSeal::open(&self.halves(), self.device.tpm()?, &memory, Expected::Any).map_err(said)
         }
 
         fn steps(&self) -> Res<()> {
@@ -284,17 +287,21 @@ mod linux {
                 let got = host.unwrap(None, context, b"", &wrapped).map_err(said)?;
                 check(got.ct_eq(root.expose()), "another key came back")
             };
+            let seal = host.seal_index();
             drop(host);
-            let host = step("open the host again", || self.open())?;
+            let host = step("open the host again", || {
+                let named = Expected::Index(seal);
+                HostSeal::open(&self.halves(), self.device.tpm()?, &memory, named).map_err(said)
+            })?;
             step("the root key opens", || opens(&host))?;
             self.quote(&host)?;
-            let host = self.update(host)?;
+            let host = self.update(host, seal)?;
             step("the root key still opens", || opens(&host))?;
             drop(host);
             step("the host's older file is refused", || {
                 let old = self.dir.join("old-halves");
                 refused(
-                    HostSeal::open(&old, self.device.tpm()?, &memory),
+                    HostSeal::open(&old, self.device.tpm()?, &memory, Expected::Any),
                     ErrorKind::PolicyViolation,
                 )
             })?;
@@ -317,7 +324,12 @@ mod linux {
                 *file.get_mut(5).ok_or("the file is too short")? ^= 1;
                 std::fs::write(&path, file).map_err(failed)?;
                 refused(
-                    HostSeal::open(&other, self.device.tpm()?, &self.device.memory()),
+                    HostSeal::open(
+                        &other,
+                        self.device.tpm()?,
+                        &self.device.memory(),
+                        Expected::Any,
+                    ),
                     ErrorKind::AuthenticationFailed,
                 )
             })
@@ -366,19 +378,20 @@ mod linux {
         }
 
         /// The two steps of a planned update, in which nothing changes.
-        fn update(&self, host: HostSeal) -> Res<HostSeal> {
+        fn update(&self, host: HostSeal, seal: u32) -> Res<HostSeal> {
             let memory = self.device.memory();
             copy(&self.halves(), &self.dir.join("old-halves"))?;
             step("prepare an update", || host.prepare_update().map_err(said))?;
             drop(host);
             step("no normal start while an update is prepared", || {
                 refused(
-                    HostSeal::open(&self.halves(), self.device.tpm()?, &memory),
+                    HostSeal::open(&self.halves(), self.device.tpm()?, &memory, Expected::Any),
                     ErrorKind::InvalidState,
                 )
             })?;
             step("finish the update", || {
-                HostSeal::finish_update(&self.halves(), self.device.tpm()?, &memory).map_err(said)
+                HostSeal::finish_update(&self.halves(), self.device.tpm()?, &memory, seal)
+                    .map_err(said)
             })
         }
 
@@ -436,20 +449,22 @@ mod linux {
             let again = "Its counters may still be in the TPM: run `clean` on the folder";
             let by_hand = "Its counters may still be in the TPM, and `clean` alone does not help: \
                  see \"If `clean` cannot end the seal\" in ASR's TPM document";
-            let gone = step("retire: end the seal, remove the counters", || {
+            let (seal, listed, gone) = step("retire: end the seal, remove the counters", || {
                 let (_, new) = self.changes().map_err(|e| format!("{e}. {again}"))?;
                 // `retire` wants the seal's index from elsewhere than the file, and changes nothing for a
                 // wrong one. So it gets those that this run may have made, and never one from before.
                 for index in new {
-                    let tpm = self.device.tpm().map_err(|e| format!("{e}. {again}"))?;
+                    let mut tpm = self.device.tpm().map_err(|e| format!("{e}. {again}"))?;
                     let (halves, memory) = (self.halves(), self.device.memory());
+                    // An error in it waits: first the seal has to end.
+                    let listed = tpm.counters_like_ours().map_err(said);
                     match HostSeal::retire(&halves, tpm, &memory, Export::Checked, index) {
                         Err(e) if e.kind() == ErrorKind::InvalidArgument => {}
                         Err(e) if e.kind() == ErrorKind::Platform => {
                             return Err(format!("{}. {again}", said(e)));
                         }
                         Err(e) => return Err(format!("{}. {by_hand}", said(e))),
-                        Ok(gone) => return Ok(gone),
+                        Ok(gone) => return Ok((index, listed, gone)),
                     }
                 }
                 Err(format!("no index that is new is the seal's. {by_hand}"))
@@ -457,7 +472,10 @@ mod linux {
             if !gone.counters_left.is_empty() {
                 println!("      it could not remove {}", list(&gone.counters_left));
             }
-            Ok(())
+            step(
+                "the TPM lists the seal before, and no counter of this run after",
+                || lists(seal, &listed?, gone.other_counters.as_deref(), &self.before),
+            )
         }
 
         /// End the seal and remove its counters, see that the TPM holds what it held before, and remove
@@ -478,9 +496,6 @@ mod linux {
         /// The indices that are gone from the TPM since the run began, and those that are new.
         fn changes(&self) -> Res<(Vec<u32>, Vec<u32>)> {
             let now = indices(&mut *self.device.raw()?)?;
-            let only_in = |all: &[u32], other: &[u32]| -> Vec<u32> {
-                all.iter().filter(|i| !other.contains(i)).copied().collect()
-            };
             Ok((only_in(&self.before, &now), only_in(&now, &self.before)))
         }
 
@@ -528,6 +543,29 @@ mod linux {
 
     fn check(ok: bool, otherwise: &str) -> Res<()> {
         if ok { Ok(()) } else { Err(otherwise.into()) }
+    }
+
+    fn only_in(all: &[u32], other: &[u32]) -> Vec<u32> {
+        all.iter().filter(|i| !other.contains(i)).copied().collect()
+    }
+
+    /// Whether the lists of counters that look like ours are right: the one from before `retire`, which has
+    /// the seal's, and the one that `retire` gave, which has none that the TPM did not have `before` the run.
+    /// An empty list alone says nothing: the TPM may have no other.
+    fn lists(seal: u32, listed: &[u32], others: Option<&[u32]>, before: &[u32]) -> Res<()> {
+        check(
+            listed.contains(&seal),
+            "the list from before does not have the seal's counter",
+        )?;
+        let others = others.ok_or("`retire` did not get the whole list from the TPM")?;
+        let new = only_in(others, before);
+        check(
+            new.is_empty(),
+            &format!(
+                "`retire` lists what was not there before the run: {}",
+                list(&new)
+            ),
+        )
     }
 
     fn refused<T>(result: asr_core::Result<T>, with: ErrorKind) -> Res<()> {
@@ -693,6 +731,27 @@ mod linux {
             ALONE.lock().unwrap_or_else(PoisonError::into_inner)
         }
 
+        #[test]
+        fn a_list_that_is_missing_or_wrong_is_no_pass() {
+            let (seal, product) = (0x0180_0005, 0x0180_0001);
+            let judged =
+                |listed: &[u32], others: Option<&[u32]>| lists(seal, listed, others, &[product]);
+            judged(&[product, seal], Some(&[product])).unwrap();
+            judged(&[seal], Some(&[])).unwrap();
+            for (listed, others, why) in [
+                (&[seal][..], None, "the whole list"),
+                (&[product], Some(&[product][..]), "the list from before"),
+                (
+                    &[seal],
+                    Some(&[product, 0x0180_0006]),
+                    "before the run: 0x1800006",
+                ),
+            ] {
+                let error = judged(listed, others).unwrap_err();
+                assert!(error.contains(why), "{error}");
+            }
+        }
+
         /// A folder of a test's own, which goes with it.
         struct Place(PathBuf);
 
@@ -764,6 +823,14 @@ mod linux {
                 f().map_err(|e| format!("no software TPM answers: {e:?}"))
             }
 
+            /// Write a line to the log, for a test that did not run or not all of it, with the test's name. Not
+            /// `eprintln!`: the test harness keeps to itself what a passing test prints that way.
+            fn to_log(line: &str) {
+                let test = std::thread::current();
+                let test = test.name().unwrap_or("a test");
+                let _written = writeln!(std::io::stderr().lock(), "{line} ({test})");
+            }
+
             struct Machine {
                 process: Child,
                 place: Place,
@@ -774,7 +841,7 @@ mod linux {
                 /// `None` if there is no `swtpm`, which a run that needs one takes for a failure.
                 fn new() -> Option<Self> {
                     if !cfg!(debug_assertions) {
-                        eprintln!("SKIPPED: a release build refuses a software TPM");
+                        to_log("SKIPPED: a release build refuses a software TPM");
                         return None;
                     }
                     let alone = alone();
@@ -783,7 +850,7 @@ mod linux {
                             std::env::var_os("ASR_REQUIRE_SWTPM").is_none(),
                             "ASR_REQUIRE_SWTPM is set and swtpm is not installed"
                         );
-                        eprintln!("SKIPPED: swtpm is not installed");
+                        to_log("SKIPPED: swtpm is not installed");
                         return None;
                     }
                     let place = Place::new();
@@ -855,7 +922,8 @@ mod linux {
 
                 fn other_opens(&self) {
                     let device = self.device();
-                    HostSeal::open(&self.other(), device.tpm().unwrap(), &device.memory()).unwrap();
+                    let (tpm, memory) = (device.tpm().unwrap(), device.memory());
+                    HostSeal::open(&self.other(), tpm, &memory, Expected::Any).unwrap();
                 }
             }
 

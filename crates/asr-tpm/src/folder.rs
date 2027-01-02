@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! The host's half on disk: one small file in a folder of its own, replaced whole.
 
 use std::fs::{DirBuilder, File, OpenOptions, TryLockError};
@@ -7,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use asr_core::{Error, ErrorKind, Result};
 use asr_memory::{SecretBuf, SensitiveMemory};
+use rustix::fs::OFlags;
 
 const LOCK: &str = "lock";
 const HALF: &str = "host-half";
@@ -19,6 +22,20 @@ pub(crate) const REPLACED: &str = "the TPM folder was replaced";
 pub(crate) struct Folder {
     dir: PathBuf,
     lock: File,
+}
+
+/// Neither follow a link that is in a file's place, nor wait for the other end of a pipe that is.
+fn flags() -> i32 {
+    (OFlags::NOFOLLOW | OFlags::NONBLOCK).bits().cast_signed()
+}
+
+/// Open one of the folder's files as it is there. Anything but a regular file is refused.
+fn open_plain(options: &mut OpenOptions, path: &Path) -> io::Result<File> {
+    let file = options.custom_flags(flags()).open(path)?;
+    if file.metadata()?.is_file() {
+        return Ok(file);
+    }
+    Err(io::ErrorKind::InvalidInput.into())
 }
 
 fn failed(context: &'static str) -> impl FnOnce(io::Error) -> Error {
@@ -35,13 +52,10 @@ impl Folder {
                 .create(dir)
                 .map_err(failed("make the TPM folder"))?;
         }
-        let lock = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .mode(0o600)
-            .open(dir.join(LOCK))
-            .map_err(failed("open the TPM folder"))?;
+        let mut options = OpenOptions::new();
+        options.write(true).create(true).truncate(false).mode(0o600);
+        let lock =
+            open_plain(&mut options, &dir.join(LOCK)).map_err(failed("open the TPM folder"))?;
         match lock.try_lock() {
             Ok(()) => Ok(Self {
                 dir: dir.to_path_buf(),
@@ -62,7 +76,7 @@ impl Folder {
             .lock
             .metadata()
             .map_err(failed("read the TPM folder"))?;
-        match std::fs::metadata(self.dir.join(LOCK)) {
+        match std::fs::symlink_metadata(self.dir.join(LOCK)) {
             Ok(there) if (there.dev(), there.ino()) == (held.dev(), held.ino()) => Ok(()),
             _ => Err(Error::new(ErrorKind::InvalidState, REPLACED)),
         }
@@ -71,7 +85,7 @@ impl Folder {
     /// The file, which holds the host's half, or `None` if there is none.
     pub(crate) fn read(&self, max: usize, memory: &SensitiveMemory) -> Result<Option<SecretBuf>> {
         let form = |context| Error::new(ErrorKind::UnsupportedFormat, context);
-        let mut file = match File::open(self.dir.join(HALF)) {
+        let mut file = match open_plain(OpenOptions::new().read(true), &self.dir.join(HALF)) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
             other => other.map_err(failed("read the host's half"))?,
         };

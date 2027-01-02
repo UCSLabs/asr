@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! What a store needs from outside itself, so that an old copy of it can be refused.
 
 use crate::Result;
@@ -39,6 +41,11 @@ pub trait StoreAnchor: Send + Sync {
     ///
     /// As [`Self::number`].
     fn unused(&self) -> Result<bool>;
+
+    /// Whether whoever opened this anchor said which one it must be, and it is that one. **`false` if it is
+    /// whichever was found:** someone may have put another store's in its place, and a call that ends a store
+    /// for good, as a restore does, refuses it.
+    fn named(&self) -> bool;
 
     /// Go from `from` to `from + 1`, and return only once that is done.
     ///

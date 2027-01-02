@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! Data sealed under a key that never leaves the vault, format version 2 (version 1 had the
 //! same layout under the earlier name in `label`; it is refused, not read):
 //!

@@ -45,6 +45,7 @@ RestartSec=5s
 
 # Policy::memory().locked of the example is 7.4 MiB with pages of 4 KiB: three pages for each key, and
 # whole pages and two more for each piece of data. The rest is room. The vault does not start with less.
+# A program that locks its whole process needs infinity here: every thread's stack counts then.
 LimitMEMLOCK=64M
 LimitCORE=0
 

@@ -59,153 +59,22 @@ dependencies = [
 ]
 
 [[package]]
-name = "asr-attest"
-version = "0.4.0"
-dependencies = [
- "asr-core",
- "asr-crypto",
- "asr-memory",
-]
-
-[[package]]
-name = "asr-core"
-version = "0.4.0"
-
-[[package]]
-name = "asr-crypto"
-version = "0.4.0"
-dependencies = [
- "aes",
- "aes-gcm-siv",
- "argon2",
- "asr-core",
- "asr-primitives",
- "getrandom",
- "hkdf",
- "hmac",
- "ml-dsa",
- "ml-kem",
- "polyval",
- "sha2",
- "sha3",
- "slh-dsa",
- "subtle",
- "zeroize",
-]
-
-[[package]]
 name = "asr-fuzz"
 version = "0.0.0"
 dependencies = [
- "asr-attest",
- "asr-core",
- "asr-crypto",
- "asr-inspect",
- "asr-memory",
- "asr-policy",
- "asr-release",
- "asr-seal",
- "asr-secrets",
- "asr-storage",
- "asr-tpm",
- "asr-vault-protocol",
  "libfuzzer-sys",
-]
-
-[[package]]
-name = "asr-inspect"
-version = "0.4.0"
-dependencies = [
- "asr-core",
- "object",
-]
-
-[[package]]
-name = "asr-memory"
-version = "0.4.0"
-dependencies = [
- "asr-core",
- "region",
- "rustix",
- "subtle",
- "zeroize",
-]
-
-[[package]]
-name = "asr-policy"
-version = "0.4.0"
-dependencies = [
- "asr-core",
- "asr-crypto",
- "serde",
- "toml",
-]
-
-[[package]]
-name = "asr-primitives"
-version = "0.4.0"
-dependencies = [
- "asr-core",
- "getrandom",
- "sha2",
-]
-
-[[package]]
-name = "asr-release"
-version = "0.4.0"
-dependencies = [
- "asr-core",
- "asr-crypto",
-]
-
-[[package]]
-name = "asr-seal"
-version = "0.4.0"
-dependencies = [
- "aes",
- "aes-gcm-siv",
- "asr-core",
- "asr-memory",
- "polyval",
-]
-
-[[package]]
-name = "asr-secrets"
-version = "0.4.0"
-dependencies = [
- "asr-core",
- "asr-crypto",
- "asr-memory",
- "zeroize",
-]
-
-[[package]]
-name = "asr-storage"
-version = "0.4.0"
-dependencies = [
- "asr-core",
- "asr-crypto",
- "asr-memory",
- "asr-secrets",
-]
-
-[[package]]
-name = "asr-tpm"
-version = "0.4.0"
-dependencies = [
- "asr-core",
- "asr-crypto",
- "asr-memory",
- "zeroize",
-]
-
-[[package]]
-name = "asr-vault-protocol"
-version = "0.4.0"
-dependencies = [
- "asr-core",
- "rustix",
- "zeroize",
+ "ucslabs-asr-attest",
+ "ucslabs-asr-core",
+ "ucslabs-asr-crypto",
+ "ucslabs-asr-inspect",
+ "ucslabs-asr-memory",
+ "ucslabs-asr-policy",
+ "ucslabs-asr-release",
+ "ucslabs-asr-seal",
+ "ucslabs-asr-secrets",
+ "ucslabs-asr-storage",
+ "ucslabs-asr-tpm",
+ "ucslabs-asr-vault-protocol",
 ]
 
 [[package]]
@@ -860,6 +729,139 @@ name = "typenum"
 version = "1.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
+
+[[package]]
+name = "ucslabs-asr-attest"
+version = "0.5.0"
+dependencies = [
+ "ucslabs-asr-core",
+ "ucslabs-asr-crypto",
+ "ucslabs-asr-memory",
+]
+
+[[package]]
+name = "ucslabs-asr-core"
+version = "0.5.0"
+
+[[package]]
+name = "ucslabs-asr-crypto"
+version = "0.5.0"
+dependencies = [
+ "aes",
+ "aes-gcm-siv",
+ "argon2",
+ "getrandom",
+ "hkdf",
+ "hmac",
+ "ml-dsa",
+ "ml-kem",
+ "polyval",
+ "sha2",
+ "sha3",
+ "slh-dsa",
+ "subtle",
+ "ucslabs-asr-core",
+ "ucslabs-asr-primitives",
+ "zeroize",
+]
+
+[[package]]
+name = "ucslabs-asr-inspect"
+version = "0.5.0"
+dependencies = [
+ "object",
+ "ucslabs-asr-core",
+]
+
+[[package]]
+name = "ucslabs-asr-memory"
+version = "0.5.0"
+dependencies = [
+ "region",
+ "rustix",
+ "subtle",
+ "ucslabs-asr-core",
+ "zeroize",
+]
+
+[[package]]
+name = "ucslabs-asr-policy"
+version = "0.5.0"
+dependencies = [
+ "serde",
+ "toml",
+ "ucslabs-asr-core",
+ "ucslabs-asr-crypto",
+]
+
+[[package]]
+name = "ucslabs-asr-primitives"
+version = "0.5.0"
+dependencies = [
+ "getrandom",
+ "sha2",
+ "ucslabs-asr-core",
+]
+
+[[package]]
+name = "ucslabs-asr-release"
+version = "0.5.0"
+dependencies = [
+ "rustix",
+ "ucslabs-asr-core",
+ "ucslabs-asr-crypto",
+]
+
+[[package]]
+name = "ucslabs-asr-seal"
+version = "0.5.0"
+dependencies = [
+ "aes",
+ "aes-gcm-siv",
+ "polyval",
+ "ucslabs-asr-core",
+ "ucslabs-asr-memory",
+]
+
+[[package]]
+name = "ucslabs-asr-secrets"
+version = "0.5.0"
+dependencies = [
+ "ucslabs-asr-core",
+ "ucslabs-asr-crypto",
+ "ucslabs-asr-memory",
+ "zeroize",
+]
+
+[[package]]
+name = "ucslabs-asr-storage"
+version = "0.5.0"
+dependencies = [
+ "ucslabs-asr-core",
+ "ucslabs-asr-crypto",
+ "ucslabs-asr-memory",
+ "ucslabs-asr-secrets",
+]
+
+[[package]]
+name = "ucslabs-asr-tpm"
+version = "0.5.0"
+dependencies = [
+ "rustix",
+ "ucslabs-asr-core",
+ "ucslabs-asr-crypto",
+ "ucslabs-asr-memory",
+ "zeroize",
+]
+
+[[package]]
+name = "ucslabs-asr-vault-protocol"
+version = "0.5.0"
+dependencies = [
+ "rustix",
+ "ucslabs-asr-core",
+ "zeroize",
+]
 
 [[package]]
 name = "unicode-ident"

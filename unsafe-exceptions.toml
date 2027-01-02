@@ -4,7 +4,7 @@
 
 [[exception]]
 id = "UNSAFE-0001"
-package = "asr-memory"
+package = "ucslabs-asr-memory"
 files = ["crates/asr-memory/src/guarded.rs"]
 reason = "guard pages and memfd_secret need mprotect, mmap and a raw system call, which no safe API offers"
 

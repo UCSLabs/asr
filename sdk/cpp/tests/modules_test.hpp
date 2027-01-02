@@ -1,5 +1,7 @@
-// The library of modules_test.cpp: a module with its own copy of asr.hpp. See there.
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
 // SPDX-License-Identifier: MIT
+
+// The library of modules_test.cpp: a module with its own copy of asr.hpp. See there.
 #ifndef ASR_MODULES_TEST_HPP
 #define ASR_MODULES_TEST_HPP
 

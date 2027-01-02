@@ -134,7 +134,7 @@ Notes:
 Command:
 
 ```text
-cargo run --locked -p asr-policy-tool -- capabilities
+cargo run --locked -p ucslabs-asr-policy-tool -- capabilities
 ```
 
 Run on 2026-12-05 on Windows 11 Pro 10.0.26300 (x86_64, MSVC target), Rust 1.100.1, by a normal

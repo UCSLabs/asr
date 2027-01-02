@@ -1,10 +1,16 @@
 [package]
-name = "asr-memory"
+name = "ucslabs-asr-memory"
 description = "ASR memory: owned secret buffers, zeroisation, memory locking, guard pages, secret memory, allocation limits, dump suppression"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+repository.workspace = true
+keywords.workspace = true
+
+# The crate is used under its short name: `use asr_memory::...`.
+[lib]
+name = "asr_memory"
 
 # Guard pages and memfd_secret need unsafe code, which is allowed in one file,
 # src/guarded.rs, and only with this feature. It is off by default, so a product that

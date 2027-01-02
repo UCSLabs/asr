@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! Executable invariants for the vault. Each test names the invariant it
 //! checks; `docs/invariants.md` maps every invariant to its tests or says why there are none.
 //!

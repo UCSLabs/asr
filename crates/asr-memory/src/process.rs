@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! Process-wide hardening: no core dumps, no debugger, no new privileges, and optionally all
 //! memory locked.
 //!
@@ -287,8 +289,9 @@ fn not_dumpable() -> core::result::Result<(), Failure> {
 ///
 /// [`asr_core::ErrorKind::CapabilityUnavailable`] on a platform without the facility;
 /// [`asr_core::ErrorKind::Platform`] if a call failed, the read-back did not show the setting,
-/// a thread's status could not be read or parsed, a debugger is attached to any thread, or the
-/// threads kept changing while they were read.
+/// a thread's status could not be read or parsed, a debugger is attached to any thread, the
+/// threads kept changing while they were read, or the wait for an attach under way failed on a host that
+/// has a way to wait.
 pub fn protect_from_debuggers() -> Result<()> {
     into_result(debuggers())
 }
@@ -297,10 +300,10 @@ pub fn protect_from_debuggers() -> Result<()> {
 fn debuggers() -> core::result::Result<(), Failure> {
     not_dumpable()?;
     let waited = attaches_ended(std::path::Path::new(ATTRIBUTE));
-    if !waited {
+    WAITED.get_or_init(|| waited == Ok(true));
+    if !waited.map_err(Failure::platform)? {
         std::thread::sleep(ATTACH_PAUSE);
     }
-    WAITED.get_or_init(|| waited);
     no_tracer_in(std::path::Path::new(TASKS)).map_err(Failure::platform)
 }
 
@@ -315,8 +318,9 @@ static WAITED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 /// `Some(false)`: ASR could not tell that it had waited (a kernel built without security modules, a
 /// `/proc` that cannot be written, or `Smack` for a process without `CAP_MAC_ADMIN`). It paused instead, so
 /// an attach that took longer than the pause may have been missed, although the capability is
-/// available. `asr_runtime::start` records an event then; a program that calls [`harden`] itself has
-/// to ask here.
+/// available. It is `Some(false)` too if the wait failed for another reason, and then the capability is
+/// refused. `asr_runtime::start` records an event in both cases; a program that calls [`harden`] itself
+/// has to ask here.
 #[must_use]
 pub fn waited_for_attaches_under_way() -> Option<bool> {
     #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -336,7 +340,12 @@ const ATTACH_PAUSE: std::time::Duration = std::time::Duration::from_millis(20);
 const ATTRIBUTE: &str = "/proc/thread-self/attr/current";
 
 /// Wait until no attach is under way that the kernel allowed before the flag was cleared, and say
-/// whether that was possible.
+/// whether this host has a way to: `Ok(false)` if it has no such attribute, or does not let this process
+/// write it.
+///
+/// Any other failure is an error, and the capability is refused. It says nothing of the host: this process
+/// has no file descriptor left, or the host no memory, and that may be over before the threads are read. So
+/// it is no reason to go on with a pause in place of the wait.
 ///
 /// The kernel holds one lock of the process (`cred_guard_mutex`) from the check of an attach until the
 /// tracer shows in `TracerPid`. A write to a security attribute of the calling thread takes the same
@@ -346,22 +355,40 @@ const ATTRIBUTE: &str = "/proc/thread-self/attr/current";
 /// `Smack`) sets from it: each refuses it, with the lock held. An empty write to another one, such as
 /// `fscreate`, would undo what the process had set there.
 #[cfg(any(target_os = "linux", target_os = "android"))]
-fn attaches_ended(attribute: &std::path::Path) -> bool {
+fn attaches_ended(attribute: &std::path::Path) -> core::result::Result<bool, &'static str> {
     use rustix::io::Errno;
-    use std::io::Write;
 
-    let Ok(mut attribute) = std::fs::OpenOptions::new().write(true).open(attribute) else {
-        return false;
+    let opened = std::fs::OpenOptions::new().write(true).open(attribute);
+    let attribute = match opened.map_err(|e| Errno::from_io_error(&e)) {
+        Ok(attribute) => attribute,
+        // No security module, or no such file in this `/proc`; not writable, by its mode, by the policy of a
+        // security module, or as `/proc` is mounted read-only.
+        Err(Some(Errno::NOENT | Errno::ACCESS | Errno::PERM | Errno::ROFS)) => return Ok(false),
+        Err(_) => return Err("the file to wait for an attach under way could not be opened"),
     };
     loop {
-        match attribute.write(&[]).map_err(|e| Errno::from_io_error(&e)) {
-            Err(Some(Errno::INTR)) => {}
-            // Refused as empty, or by SELinux's policy: both come after the lock. Any other error may
-            // have come before it.
-            Ok(_) | Err(Some(Errno::INVAL | Errno::ACCESS)) => return true,
-            Err(_) => return false,
+        match empty_write(&attribute) {
+            Err(Errno::INTR) => {}
+            // Refused as empty, or by SELinux's policy: both come after the lock.
+            Err(Errno::INVAL | Errno::ACCESS) => return Ok(true),
+            // No security module takes an empty write to this attribute, so none was asked, and nothing took
+            // the lock. musl's `pwrite`, which rustix calls if it is built with its `libc` back end, answers so.
+            Ok(_) => {
+                return Err("the wait for an attach under way did not reach the kernel's lock");
+            }
+            // `Smack`, for a process without `CAP_MAC_ADMIN`. It may have come before the lock.
+            Err(Errno::PERM) => return Ok(false),
+            Err(_) => return Err("the wait for an attach under way failed"),
         }
     }
+}
+
+/// Write nothing, at the start of the file and not at its offset. The kernel refuses any other place with
+/// `EINVAL` before it takes the lock, and the offset belongs to everyone who has the open file: another process
+/// that copied the descriptor before the flag was cleared could move it.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn empty_write(file: &std::fs::File) -> rustix::io::Result<usize> {
+    rustix::io::pwrite(file, &[], 0)
 }
 
 /// The kernel's folder of this process's threads.
@@ -549,6 +576,72 @@ pub fn lock_all_memory() -> Result<()> {
     into_result(lock_all())
 }
 
+/// Whether this process locks its memory as a whole: by [`lock_all_memory`], also through [`harden`], or by a
+/// program or library that called `mlockall` itself. Of ASR's own lock, ASR knows. Of any other the kernel
+/// is asked, on Linux and Android: a new mapping shows whether it locks what is mapped from now on
+/// (`MCL_FUTURE`), and the program's own stack whether it locked what was there (`MCL_CURRENT`).
+///
+/// **One of the two is enough for a yes.** With either, far more than ASR's buffers counts against
+/// `RLIMIT_MEMLOCK`, and that is what the answer is for. So a yes does not say that every page is locked:
+/// with a lock that ASR did not make, what was mapped before it, or what was mapped after, may not be.
+///
+/// # Errors
+///
+/// [`asr_core::ErrorKind::Platform`] if that cannot be told. **Do not take it for a no:** a locked process that
+/// is at its limit (`RLIMIT_MEMLOCK`) has no room for the new mapping.
+pub fn is_all_memory_locked() -> Result<bool> {
+    Ok(crate::locks::process_locked() || kernel_locks_all()?)
+}
+
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn kernel_locks_all() -> Result<bool> {
+    // Not the stack of a new thread, nor what an allocator gives: either may be one that was mapped before.
+    let maps = region::alloc(1, region::Protection::READ_WRITE)
+        .ok()
+        .and_then(|new| {
+            let maps = std::fs::read_to_string("/proc/self/smaps").ok()?;
+            shows_lock(&maps, new.as_ptr::<u8>().addr())
+        });
+    maps.ok_or(Error::new(
+        asr_core::ErrorKind::Platform,
+        "whether all memory of this process is locked cannot be told",
+    ))
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
+fn kernel_locks_all() -> Result<bool> {
+    Ok(false)
+}
+
+/// Whether `/proc/self/smaps` says that the mapping that holds `address`, or the program's own stack, is
+/// locked: one is enough ([`is_all_memory_locked`]). Nothing if it does not say so of either of the two.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn shows_lock(maps: &str, address: usize) -> Option<bool> {
+    let (mut new, mut stack) = (None, None);
+    // Which of the two the lines are about.
+    let (mut is_new, mut is_stack) = (false, false);
+    for line in maps.lines() {
+        let mut words = line.split_ascii_whitespace();
+        let first = words.next()?;
+        if first == "VmFlags:" {
+            let locked = words.any(|flag| flag == "lo");
+            if is_new {
+                new = Some(locked);
+            }
+            if is_stack {
+                stack = Some(locked);
+            }
+        } else if !first.ends_with(':') {
+            let (from, to) = first.split_once('-')?;
+            let [from, to] = [from, to].map(|end| usize::from_str_radix(end, 16).ok());
+            is_new = (from?..to?).contains(&address);
+            // After the access, the offset, the device and the inode. The name of a file begins with a slash.
+            is_stack = words.nth(4) == Some("[stack]");
+        }
+    }
+    Some(new? || stack?)
+}
+
 #[cfg(any(target_os = "linux", target_os = "android"))]
 fn lock_all() -> core::result::Result<(), Failure> {
     use rustix::io::Errno;
@@ -615,6 +708,7 @@ pub fn harden(report: &mut CapabilityReport, options: HardenOptions) {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write as _;
     use std::process::Command;
 
     use asr_core::ErrorKind;
@@ -636,6 +730,8 @@ mod tests {
                 "--nocapture",
                 "--test-threads=1",
             ])
+            // Less for the child that locks all it has, where the limit is small.
+            .env("MALLOC_ARENA_MAX", "1")
             .env(GUARD, "1")
             .output()
             .unwrap();
@@ -646,6 +742,11 @@ mod tests {
             stdout.contains("CHILD-RAN"),
             "the child did not run the test:\n{stdout}"
         );
+        // Not `eprintln!`: the test harness keeps to itself what a passing test prints that way.
+        let mut log = std::io::stderr().lock();
+        for skipped in stdout.lines().filter(|line| line.contains("skipped")) {
+            writeln!(log, "SKIPPED in part: {name}: {skipped}").unwrap();
+        }
         stdout.into_owned()
     }
 
@@ -1088,10 +1189,129 @@ sys.stdin.read()
     #[test]
     #[cfg_attr(miri, ignore = "reads /proc")]
     fn an_attribute_that_cannot_be_written_is_no_wait() {
-        assert!(attaches_ended(std::path::Path::new(ATTRIBUTE)));
-        assert!(!attaches_ended(std::path::Path::new(
-            "/proc/thread-self/attr/no-such"
-        )));
+        let ended = |path: &str| attaches_ended(std::path::Path::new(path));
+        assert_eq!(ended(ATTRIBUTE), Ok(true));
+        assert_eq!(ended("/proc/thread-self/attr/no-such"), Ok(false));
+        // One that may not be written. Root may open it all the same, whatever its mode says.
+        let closed = "/proc/version";
+        if std::fs::OpenOptions::new().write(true).open(closed).is_ok() {
+            crate::to_log(&format!(
+                "SKIPPED in part: this user may open {closed} for writing"
+            ));
+            return;
+        }
+        assert_eq!(ended(closed), Ok(false));
+    }
+
+    /// GHSA-h789-r5cv-56h3.
+    /// The kernel refuses the empty write where it holds the lock. An answer that it went well came from
+    /// somewhere else, such as a C library that has its own way to write, and is no wait.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[cfg_attr(miri, ignore = "opens a device")]
+    fn a_write_that_went_well_is_not_taken_for_having_waited() {
+        let taken = std::path::Path::new("/dev/null");
+        let file = std::fs::OpenOptions::new().write(true).open(taken).unwrap();
+        assert_eq!(empty_write(&file), Ok(0));
+        let refused = attaches_ended(taken).unwrap_err();
+        assert!(refused.contains("attach under way"), "{refused}");
+    }
+
+    /// GHSA-h789-r5cv-56h3.
+    /// Whoever has the same open file can move its offset, and the kernel answers that one before it takes the
+    /// lock. So the write names its own place.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[cfg_attr(miri, ignore = "reads /proc")]
+    fn the_write_that_waits_does_not_go_by_the_offset_of_the_file() {
+        use std::io::{Seek, SeekFrom, Write};
+
+        // A pipe has no place to name.
+        let (_end, pipe) = std::io::pipe().unwrap();
+        let pipe = std::fs::File::from(std::os::fd::OwnedFd::from(pipe));
+        assert_eq!(empty_write(&pipe), Err(rustix::io::Errno::SPIPE));
+
+        // An attribute that takes an empty write, where a security module has one.
+        let path = "/proc/thread-self/attr/fscreate";
+        let Ok(mut file) = std::fs::OpenOptions::new().write(true).open(path) else {
+            crate::to_log(&format!("SKIPPED in part: no {path} here"));
+            return;
+        };
+        if empty_write(&file).is_err() {
+            crate::to_log(&format!(
+                "SKIPPED in part: {path} takes no empty write here"
+            ));
+            return;
+        }
+        file.seek(SeekFrom::Start(1)).unwrap();
+        let by_offset = file.write(&[]).unwrap_err();
+        assert_eq!(by_offset.kind(), std::io::ErrorKind::InvalidInput);
+        assert_eq!(empty_write(&file), Ok(0));
+    }
+
+    /// GHSA-h789-r5cv-56h3.
+    /// A shortage in this process is no property of the host: it is refused, and no pause takes the place of
+    /// the wait.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[cfg_attr(miri, ignore = "starts a child process")]
+    fn no_file_descriptor_for_the_wait_is_refused_in_a_child_process() {
+        let says = run_in_child("process::tests::child_has_no_file_descriptor_left");
+        assert!(says.contains("CHILD-ENDED"), "{says}");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "runs only as a child of no_file_descriptor_for_the_wait_is_refused_in_a_child_process"]
+    fn child_has_no_file_descriptor_left() {
+        use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
+
+        if !in_child() {
+            return;
+        }
+        let Rlimit { current, maximum } = getrlimit(Resource::Nofile);
+        let limit = |current| setrlimit(Resource::Nofile, Rlimit { current, maximum }).unwrap();
+        limit(Some(0));
+        let ended = attaches_ended(std::path::Path::new(ATTRIBUTE));
+        let whole = protect_from_debuggers();
+        limit(current);
+        assert!(ended.is_err(), "{ended:?}");
+        let refused = whole.unwrap_err();
+        assert!(refused.context().contains("attach under way"), "{refused}");
+        // It did not wait, and says so.
+        assert_eq!(waited_for_attaches_under_way(), Some(false));
+        println!("CHILD-ENDED");
+    }
+
+    /// The answers that a kernel does not give on demand.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_lock_that_cannot_be_told_is_not_taken_for_none() {
+        let maps = |probe: &str, stack: &str| {
+            format!(
+                "00001000-00002000 r--p 00000000 00:22 7    /a file [stack]\nSize:  4 kB\n{probe}\
+                 7ffc0000-7ffd0000 rw-p 00000000 00:00 0    [stack]\nLocked:  0 kB\n{stack}"
+            )
+        };
+        let (yes, no) = ("VmFlags: rd wr mr lo ac\n", "VmFlags: rd wr mr ac\n");
+        for (probe, stack, says) in [
+            (no, no, Some(false)),
+            (yes, no, Some(true)),
+            (no, yes, Some(true)),
+            // No flags for one of the two.
+            ("", no, None),
+            (no, "", None),
+        ] {
+            assert_eq!(
+                shows_lock(&maps(probe, stack), 0x1fff),
+                says,
+                "{probe}{stack}"
+            );
+        }
+        // The address is in no mapping, or nothing can be read as one.
+        assert_eq!(shows_lock(&maps(no, no), 0x2000), None);
+        assert_eq!(shows_lock("", 0x1fff), None);
+        assert_eq!(shows_lock("no maps\n", 0x1fff), None);
     }
 
     /// The Windows step is the only way core dumps are suppressed on Windows, and its own result
@@ -1316,12 +1536,14 @@ sys.stdin.read()
         assert_eq!(before, "Some(true)");
         let (readable, early, before) = start(0o111);
         if readable {
-            println!("this user may read any file (root?); skipped");
+            crate::to_log("SKIPPED in part: this user may read any file (root?)");
             return;
         }
         let host = std::fs::read_to_string("/proc/sys/fs/suid_dumpable").unwrap();
         if host.trim() == "1" {
-            println!("fs.suid_dumpable is 1, which lets others in all the same; skipped");
+            crate::to_log(
+                "SKIPPED in part: fs.suid_dumpable is 1, which lets others in all the same",
+            );
             assert_eq!(before, "Some(true)");
             return;
         }
@@ -1544,11 +1766,11 @@ sys.stdin.read()
             println!("mlockall refused here; skipped");
             return;
         }
-        assert!(crate::locks::process_locked());
+        assert!(super::is_all_memory_locked().unwrap());
         let memory = SensitiveMemory::new(MemoryConfig::strict(1 << 20, 256));
         let before = vmlck();
         // Only a native run checks what this test is for. Under ThreadSanitizer rustix goes
-        // through libc (`tsan-rustix-use-libc` in `ci.yml`), so `mlockall` is the runtime's stub,
+        // through libc (`rustix_libc` in `build.py`), so `mlockall` is the runtime's stub,
         // nothing is locked and `VmLck` reads 0: this check is left out there, and the last one
         // holds trivially. Under AddressSanitizer `mlockall` is real, but a drop that unlocked
         // pages would do it through `region::LockGuard`, libc's `munlock`, which is a stub there

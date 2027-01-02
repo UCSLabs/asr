@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! Checking ML-DSA-87 signatures by a key that a platform's key store holds, such as Android's.
 //! Verify only. Kept apart from the context-bound signatures of [`crate::sign`] and from the other
 //! uses of the empty context ([`crate::jose`] and `x509`).
@@ -304,7 +306,6 @@ mod tests {
             b"example/device-approval-platform/v1",
             &[b'a'; 255],
         ] {
-            let good: &'static [u8] = Vec::leak(good.to_vec());
             assert_eq!(KeyLabel::new(good).unwrap().as_bytes(), good);
         }
         for bad in [
@@ -322,7 +323,6 @@ mod tests {
             b"ucslabs-asr/policy/v1",
             "é".as_bytes(),
         ] {
-            let bad: &'static [u8] = Vec::leak(bad.to_vec());
             assert_eq!(
                 KeyLabel::new(bad).unwrap_err().kind(),
                 ErrorKind::InvalidArgument,

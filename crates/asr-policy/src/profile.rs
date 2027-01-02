@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! Protection profiles and the capability check.
 //!
 //! Profiles do not inherit: each lists its own complete requirement set.

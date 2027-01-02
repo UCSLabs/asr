@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 UCS Labs Limited
+# SPDX-License-Identifier: MIT
+
 # ASR artefact check for CMake builds (INV-016).
 #
 #   include(<repository>/cmake/AsrArtefactCheck.cmake)
@@ -24,7 +27,7 @@
 #   (cmake --build --target <target>) does not run it; build all, or the check's target.
 # - The tools: ASR_POLICY_TOOL and ASR_INSPECT (cache variables), else asr-policy and asr-inspect
 #   in ASR_TOOLS_DIR or on PATH. Build them in this repository with
-#     cargo build --release --locked -p asr-inspect -p asr-policy-tool
+#     cargo build --release --locked -p ucslabs-asr-inspect -p ucslabs-asr-policy-tool
 #   This build check trusts whatever tools it is given: check a
 #   release again with tools you built yourself.
 # - asr-inspect does not read a macOS universal (fat) binary, so a build for more than one
@@ -146,7 +149,7 @@ function(asr_artefact_check)
     message(FATAL_ERROR "asr_artefact_check: asr-inspect does not read universal (fat) binaries; build one architecture at a time (CMAKE_OSX_ARCHITECTURES is ${CMAKE_OSX_ARCHITECTURES})")
   endif()
 
-  set(hint "build them in ASR's repository with: cargo build --release --locked -p asr-inspect -p asr-policy-tool, then set ASR_TOOLS_DIR to target/release")
+  set(hint "build them in ASR's repository with: cargo build --release --locked -p ucslabs-asr-inspect -p ucslabs-asr-policy-tool, then set ASR_TOOLS_DIR to target/release")
   find_program(ASR_POLICY_TOOL NAMES asr-policy HINTS "${ASR_TOOLS_DIR}" DOC "ASR's asr-policy tool")
   find_program(ASR_INSPECT NAMES asr-inspect HINTS "${ASR_TOOLS_DIR}" DOC "ASR's asr-inspect tool")
   if(NOT ASR_POLICY_TOOL OR NOT ASR_INSPECT)

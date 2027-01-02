@@ -4,7 +4,9 @@ description = "ASR's C ABI (include/asr.h): opaque objects, borrowed inputs, no 
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-publish.workspace = true
+# Never on crates.io, in the public copy either: a Rust program uses the other crates, and a C, C++ or Go
+# one builds this library from the repository.
+publish = false
 
 # A static and a shared library for C, C++ and Go products. No rlib: no
 # Rust crate links this one (crate-boundaries.toml).

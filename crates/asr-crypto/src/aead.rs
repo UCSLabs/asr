@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! AES-256-GCM-SIV (RFC 8452), with detached tags: in place, or from one buffer into another.
 //!
 //! The plaintext is read where the caller holds it, so it can live in a locked secret buffer, and

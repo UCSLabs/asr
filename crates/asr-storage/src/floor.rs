@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! The policy floor: the highest signed version of one policy recorded for a product, kept on disk
 //! so that a restart cannot be handed an older, validly signed policy. `asr_runtime::start` records
 //! the signed policy it starts, once every check has passed; the product records a signed update it

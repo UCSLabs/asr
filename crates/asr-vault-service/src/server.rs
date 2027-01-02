@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! The sockets, the connections and what a request goes through.
 
 use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
@@ -8,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use asr_core::{Capability, Error, ErrorKind, Result};
 use asr_crypto::sign::MlDsa87SigningKey;
+use asr_memory::process::is_all_memory_locked;
 use asr_memory::{BufferKind, SecretBuf, SensitiveMemory};
 use asr_vault_protocol::frame::{Operation, REQUEST_LEN, Reply, Request, SEAL_OVERHEAD, Status};
 use asr_vault_protocol::row::Row;
@@ -118,6 +121,45 @@ fn check_locked(need: usize, limit: Option<u64>) -> Result<()> {
         ));
     }
     Ok(())
+}
+
+/// What Linux allows a process to map if nobody has set `vm.max_map_count`.
+const DEFAULT_MAPPINGS: usize = 65_530;
+
+/// Check that the process may have the mappings that its callers can ask for together. `limit` is the text
+/// of `vm.max_map_count`, or nothing if it cannot be read: a unit with `ProcSubset=pid` hides it. Then it
+/// counts as the kernel's default, though a host may allow more, or less. With less, a request or a connection
+/// that finds no room is refused when it comes, and not the vault at its start.
+fn check_mappings(need: usize, limit: Option<&str>) -> Result<()> {
+    let limit = limit.and_then(|text| text.trim().parse().ok());
+    if need > limit.unwrap_or(DEFAULT_MAPPINGS) {
+        return Err(Error::new(
+            ErrorKind::ResourceLimit,
+            "the vault may map less memory than its callers can ask for (vm.max_map_count)",
+        ));
+    }
+    Ok(())
+}
+
+/// Check that a process that locks its memory as a whole may lock as much as it likes. Each connection's stack
+/// and whatever the program allocates count against the limit there, and no policy says how much that is:
+/// one caller's connections could use up what another's need. A lock of only what was mapped already counts
+/// too: what it holds is room that the callers' keys do not have.
+///
+/// The process is not looked at if there is no limit, as the answer changes nothing then.
+fn check_whole_process(limit: Option<u64>) -> Result<()> {
+    if limit.is_some() && is_all_memory_locked()? {
+        return Err(Error::new(
+            ErrorKind::ResourceLimit,
+            "a vault whose process locks its memory as a whole (mlockall) needs LimitMEMLOCK=infinity",
+        ));
+    }
+    Ok(())
+}
+
+/// The soft `RLIMIT_MEMLOCK`, or nothing if there is none.
+fn lock_limit() -> Option<u64> {
+    rustix::process::getrlimit(rustix::process::Resource::Memlock).current
 }
 
 /// What one caller did.
@@ -234,7 +276,10 @@ impl Service {
     ///
     /// [`ErrorKind::PolicyInvalid`] from [`Policy::check`]; [`ErrorKind::CapabilityUnavailable`] if
     /// `memory` is not secret memory; [`ErrorKind::ResourceLimit`] if it, or the
-    /// process's soft `RLIMIT_MEMLOCK`, is less than [`Policy::memory`]; [`ErrorKind::InvalidArgument`]
+    /// process's soft `RLIMIT_MEMLOCK`, or the host's `vm.max_map_count`, is less than
+    /// [`Policy::memory`], or if the process locks its memory as a whole, by whatever call, and has such a limit;
+    /// [`ErrorKind::Platform`] if it has one and the kernel does not say whether it does;
+    /// [`ErrorKind::InvalidArgument`]
     /// if the host has no such user, or two callers are one user or have one group, or a caller is root
     /// or the vault's own user: a process of the vault's user is not kept out of the vault by anything
     /// here.
@@ -279,8 +324,10 @@ impl Service {
                 "the vault's secret memory is less than its callers can ask for",
             ));
         }
-        let limit = rustix::process::getrlimit(rustix::process::Resource::Memlock);
-        check_locked(need.locked, limit.current)?;
+        check_locked(need.locked, lock_limit())?;
+        check_whole_process(lock_limit())?;
+        let allowed = std::fs::read_to_string("/proc/sys/vm/max_map_count").ok();
+        check_mappings(need.mappings, allowed.as_deref())?;
         if users.len() != policy.callers.len() {
             return Err(Error::new(
                 ErrorKind::InvalidArgument,
@@ -330,11 +377,18 @@ impl Service {
     ///
     /// # Errors
     ///
-    /// Before it serves anybody: [`ErrorKind::PolicyViolation`] if a folder is open to others or is not
+    /// Before it serves anybody: [`ErrorKind::ResourceLimit`] if the process has locked all its memory since
+    /// [`Self::new`], which checks the same, and has a limit for that (`RLIMIT_MEMLOCK`), or if that limit
+    /// has gone down. Neither is looked at again, so do not lock the process or lower the limit after this;
+    /// [`ErrorKind::PolicyViolation`] if a folder is open to others or is not
     /// of its caller's group, or something that is not our socket is at a path; [`ErrorKind::Platform`]
     /// if the system refuses. After that, [`ErrorKind::Platform`] if a socket accepts nothing for a
     /// while. It returns for no other reason: end the process then, and let its unit start it again.
     pub fn run(self: &Arc<Self>) -> Result<core::convert::Infallible> {
+        // The program may have locked its memory since `new`.
+        let limit = lock_limit();
+        check_locked(self.policy.memory().locked, limit)?;
+        check_whole_process(limit)?;
         let listeners = self
             .policy
             .callers
@@ -935,7 +989,7 @@ impl Drop for Slot {
 
 #[cfg(test)]
 mod tests {
-    use super::{User, check_locked, check_users, is_private};
+    use super::{User, check_locked, check_mappings, check_users, check_whole_process, is_private};
 
     /// By numbers, as a test runs as one user and cannot make another's folder.
     #[test]
@@ -964,9 +1018,18 @@ mod tests {
         assert!(!users(&[(982, 982), (981, 983)]), "the vault's own user");
     }
 
+    /// GHSA-jhc5-pp3c-985g.
     #[test]
     fn a_limit_is_enough_from_the_need_on() {
         assert!(check_locked(4096, Some(4096)).is_ok() && check_locked(4096, None).is_ok());
         assert!(check_locked(4097, Some(4096)).is_err());
+        assert!(check_mappings(70_000, Some("70000\n")).is_ok());
+        assert!(check_mappings(70_001, Some("70000\n")).is_err());
+        // The kernel's default where the host does not say.
+        for unknown in [None, Some(""), Some("many")] {
+            assert!(check_mappings(65_530, unknown).is_ok());
+            assert!(check_mappings(65_531, unknown).is_err());
+        }
+        assert!(check_whole_process(None).is_ok());
     }
 }

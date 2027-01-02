@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! One vault in one folder.
 //!
 //! ```text
@@ -227,6 +229,26 @@ pub struct StoredVault {
     _lock: fs::Lock,
 }
 
+/// The context of the event of a restore that left the anchor of the backup's store as it was.
+const ANCHOR_LEFT: &str = "restored without the anchor that the backup's store had";
+
+/// What the caller of [`StoredVault::restore`] says of the store's anchor. It is the caller's word, and
+/// neither case is tried when the other fails.
+#[derive(Clone)]
+pub enum RestoreAnchor {
+    /// The store is to have none. A backup of a store that had one is accepted too, as its anchor may be gone
+    /// and the new host may have none. **Nothing is ended on that anchor then:** the store that this one
+    /// replaces still opens with it. So end the anchor (for a TPM, `HostSeal::retire`), or name it here. That is
+    /// recorded as an [`EventKind::OperationRefused`] event ("restored without the anchor that the backup's store
+    /// had").
+    None,
+    /// The one that the backup's store had: its record must be authentic under it. A backup from before
+    /// [`StoredVault::anchor_existing`] has no such record, and is restored with a new anchor.
+    Same(Arc<dyn StoreAnchor>),
+    /// A new one, which has served no store: after the loss of the old one, or after it was ended.
+    New(Arc<dyn StoreAnchor>),
+}
+
 /// What [`StoredVault::create`] returns.
 pub struct NewStoredVault {
     /// The vault, `SEALED`, with its keyring and state written.
@@ -292,7 +314,8 @@ impl StoredVault {
     /// store is opened again, the anchor still looks new. So open it with [`Self::open_anchored`] before
     /// another store is made with that anchor, even if the first is not wanted any more. And two calls at
     /// the same time, in two folders, this one or [`Self::anchor_existing`]: both see a new anchor and both
-    /// succeed, and the first store that commits locks the other out. Make one store at a time.
+    /// succeed, and the first store that commits locks the other out. Make one store at a time. Nor is a
+    /// [`Self::restore`] with this anchor seen that stopped before the anchor moved: complete that first.
     ///
     /// If the anchor cannot be raised after the record was stored, creation still succeeds, as the
     /// recovery secret would be lost otherwise. That is recorded as an
@@ -551,6 +574,8 @@ impl StoredVault {
     /// **After a stop or an error, call [`Self::open_anchored`]:** if the record was moved already, that
     /// completes it, and this call would refuse the record as one of a store with an anchor. If
     /// `open_anchored` says that the record is of a store with no anchor, call this again.
+    /// **Do not put the files from before the call back.** The record that it stored has the number that a second
+    /// call gives too, so a copy of it would open beside that one, until the store's next change of its keyring.
     ///
     /// # Errors
     ///
@@ -573,6 +598,11 @@ impl StoredVault {
     /// one replaces never opens again, wherever its folder is and wherever a commit of it stopped. For
     /// that the anchor goes up by two.
     ///
+    /// **The caller says which anchor it means** ([`RestoreAnchor`]), and this checks it before it changes
+    /// anything. Another store's anchor would go up in the place of the right one: that store would be locked
+    /// out, and the replaced one would still open. So an anchor of which nobody said which one it is
+    /// ([`StoreAnchor::named`]) is refused.
+    ///
     /// **Close the store that this one replaces first,** and never use it again: one that is still open
     /// can be read and unlocked until it is closed, but it can commit nothing more. Do not open its folder
     /// while this call runs.
@@ -580,15 +610,27 @@ impl StoredVault {
     /// **With a new anchor** (a host made anew), the old anchor knows nothing of this call, and a store that
     /// is still with it opens there. End that anchor too: for a TPM, `HostSeal::retire` on the old host.
     ///
-    /// The stored record is not believed, only read for its counters: the anchor that made its tag may
-    /// be gone with the host. The keyring is proved by the recovery secret, and gets a new keyring key
-    /// under `new_passphrase`. After a stop at any step, call this again.
+    /// The stored record is read for its counters. With the same anchor it must be authentic. With a new one
+    /// it is not believed: the anchor that made its tag may be gone with the host. The keyring is proved by
+    /// the recovery secret, and gets a new keyring key under `new_passphrase`.
+    ///
+    /// **After a stop at any step, call this again, on the folder as that call left it.** If it says then that
+    /// a new anchor "served a store already", the anchor has begun to move, and the record in the folder is
+    /// of that anchor: call it with [`RestoreAnchor::Same`]. What the first call wrote does not open after that.
+    /// With the backup put in the folder again, neither is accepted once the anchor has moved. Then make a new
+    /// anchor (for a TPM, retire the host and set it up again) and begin again.
+    ///
+    /// **Make or restore no other store with that anchor before this one is complete,** also if this one is not
+    /// wanted any more. Nothing shows that another store took it meanwhile, and a call with
+    /// [`RestoreAnchor::Same`] would then lock that store out. If one did, this restore needs a new anchor.
     ///
     /// # Errors
     ///
-    /// [`ErrorKind::InvalidState`] if the folder has no keyring or no record, or is open elsewhere;
-    /// [`ErrorKind::IntegrityFailure`] if either belongs to another vault; as [`Self::open`] and
-    /// [`Vault::reset_passphrase`]; the anchor's own.
+    /// [`ErrorKind::InvalidState`] if the folder has no keyring or no record, or is open elsewhere, if nobody
+    /// said which anchor it is, or if one that is to be new is not, or has the number 0;
+    /// [`ErrorKind::IntegrityFailure`] if either belongs to another vault, or if the record is not of the
+    /// anchor that is to be the same; [`ErrorKind::UnsupportedFormat`] if that record is of a store with no
+    /// anchor; as [`Self::open`] and [`Vault::reset_passphrase`]; the anchor's own.
     pub fn restore(
         dir: &Path,
         config: VaultConfig,
@@ -596,7 +638,7 @@ impl StoredVault {
         sink: Arc<dyn EventSink>,
         recovery_secret: &[u8],
         new_passphrase: &[u8],
-        anchor: Option<Arc<dyn StoreAnchor>>,
+        anchor: RestoreAnchor,
     ) -> Result<Self> {
         let missing = Error::new(ErrorKind::InvalidState, "no backup of a vault here");
         if !dir.is_dir() {
@@ -605,13 +647,56 @@ impl StoredVault {
         let lock = fs::lock(&dir.join(LOCK), "the vault folder is open elsewhere")?;
         let state = fs::read(&dir.join(STATE), state::MAX_LEN)?.ok_or(missing)?;
         let keyring = fs::read(&dir.join(KEYRING), MAX_KEYRING_LEN)?.ok_or(missing)?;
-        let mut record = StateRecord::read_backup(&state)?;
+        if let RestoreAnchor::Same(anchor) | RestoreAnchor::New(anchor) = &anchor
+            && !anchor.named()
+        {
+            return Err(Error::new(
+                ErrorKind::InvalidState,
+                "nobody said which anchor this is: a restore would raise whichever is there",
+            ));
+        }
+        // One check is never tried in the place of the other: which one it is, is what the caller knows.
+        let (mut record, anchor, new) = match anchor {
+            RestoreAnchor::None => (StateRecord::read_backup(&state)?, None, false),
+            RestoreAnchor::Same(anchor) => {
+                let record = StateRecord::parse_for(&state, Some(anchor.as_ref()));
+                let record = record.map_err(|error| match error.kind() {
+                    ErrorKind::IntegrityFailure => {
+                        Self::refuse(sink.as_ref(), "the backup is not of this anchor")
+                    }
+                    _ => error,
+                })?;
+                (record, Some(anchor), false)
+            }
+            RestoreAnchor::New(anchor) => {
+                Self::require_new(anchor.as_ref())?;
+                (StateRecord::read_backup(&state)?, Some(anchor), true)
+            }
+        };
         if record.scope != config.scope || record.vault != config.vault {
             return Err(Self::refuse(
                 sink.as_ref(),
                 "state record belongs to another vault",
             ));
         }
+        let anchor_left = anchor.is_none() && record.number.is_some();
+        let events = Arc::clone(&sink);
+        // Two numbers, not one. A commit of the replaced store that stopped before the anchor went up
+        // has the next number in its record already, and a store that is still open can write one so.
+        // The first number is given to neither, and the second is this store's alone.
+        let before = anchor.as_ref().map(|anchor| anchor.number()).transpose()?;
+        let between = before.map(next).transpose()?;
+        let own = between.map(next).transpose()?;
+        // What a record gets that a new anchor is to know and never to open.
+        let passed = if new {
+            let passed = before.and_then(|before| before.checked_sub(1));
+            Some(passed.ok_or(Error::new(
+                ErrorKind::InvalidState,
+                "the anchor has no number before its own",
+            ))?)
+        } else {
+            None
+        };
         let vault = Vault::open(config, memory, sink, &keyring)?;
         vault.reset_passphrase(recovery_secret, new_passphrase)?;
         fs::create_dir(&dir.join(OBJECTS))?;
@@ -626,23 +711,32 @@ impl StoredVault {
             .generation
             .checked_add(1)
             .ok_or(Error::new(ErrorKind::ResourceLimit, "generation"))?;
-        // Two numbers, not one. A commit of the replaced store that stopped before the anchor went up
-        // has the next number in its record already, and a store that is still open can write one so.
-        // The first number is given to neither, and the second is this store's alone.
-        record.number = match &anchor {
-            Some(anchor) => {
-                anchor.raise(anchor.number()?)?;
-                Some(next(anchor.number()?)?)
-            }
-            None => None,
-        };
         // The recovery secret was right: what was counted against this vault is over. The wraps stay.
         record.counters.failures = 0;
         record.counters.quarantined = false;
-        fs::replace(dir, STATE, &record.encode_for(anchor.as_deref())?)?;
-        if let (Some(anchor), Some(number)) = (&anchor, record.number) {
+        // The anchor moves first, and the record with this store's number comes after. So a call that stops
+        // leaves no record that the next call's numbers would open. Until then the record in the folder is what
+        // a retry is checked by. It is the backup's own, or, with a new anchor, one that it knows too: a
+        // new anchor is not new any more once it has moved, and the retry names it as the same.
+        if passed.is_some() {
+            record.number = passed;
+            fs::replace(dir, STATE, &record.encode_for(anchor.as_deref())?)?;
+        }
+        record.number = own;
+        let record_bytes = record.encode_for(anchor.as_deref())?;
+        if let (Some(anchor), Some(before)) = (&anchor, before) {
+            anchor.raise(before)?;
+        }
+        fs::replace(dir, STATE, &record_bytes)?;
+        if let (Some(anchor), Some(between)) = (&anchor, between) {
             // From the number before this store's own, so it fails if another store took that one.
-            anchor.raise(number.saturating_sub(1))?;
+            anchor.raise(between)?;
+        }
+        if anchor_left {
+            events.record(&SecurityEvent::new(
+                EventKind::OperationRefused,
+                ANCHOR_LEFT,
+            ));
         }
         Self::assemble(dir, record, vault, lock, anchor, Io::default())
     }
@@ -1630,6 +1724,8 @@ mod tests {
         number: std::sync::atomic::AtomicU64,
         stuck: AtomicBool,
         moves_left: std::sync::atomic::AtomicU64,
+        /// Nobody said which anchor it is.
+        unnamed: AtomicBool,
         /// A folder to rename when the anchor is next raised, and its new name.
         renames: Mutex<Option<(PathBuf, PathBuf)>>,
     }
@@ -1642,6 +1738,7 @@ mod tests {
                 number: number.into(),
                 stuck: false.into(),
                 moves_left: u64::MAX.into(),
+                unnamed: false.into(),
                 renames: Mutex::new(None),
             })
         }
@@ -1663,6 +1760,9 @@ mod tests {
         }
         fn unused(&self) -> asr_core::Result<bool> {
             Ok(self.number()? == self.first)
+        }
+        fn named(&self) -> bool {
+            !self.unnamed.load(Ordering::Relaxed)
         }
         fn raise(&self, from: u64) -> asr_core::Result<()> {
             if let Some((from, to)) = self.renames.lock().unwrap().take() {
@@ -1912,7 +2012,7 @@ mod tests {
         let present = files(&folder.0)?;
 
         // On this host, and on another one whose anchor cannot check the backup's tag.
-        for anchor in [anchor, FakeAnchor::new(9, 300)] {
+        for (anchor, same) in [(anchor, true), (FakeAnchor::new(9, 300), false)] {
             put(&folder.0, &backup)?;
             let restore = |secret: &[u8]| {
                 StoredVault::restore(
@@ -1922,7 +2022,11 @@ mod tests {
                     sink(),
                     secret,
                     b"a new passphrase",
-                    Some(anchor.clone()),
+                    if same {
+                        RestoreAnchor::Same(anchor.clone())
+                    } else {
+                        RestoreAnchor::New(anchor.clone())
+                    },
                 )
             };
             let number = anchor.number()?;
@@ -1961,15 +2065,63 @@ mod tests {
         recovery: &[u8],
         anchor: &Arc<FakeAnchor>,
     ) -> asr_core::Result<StoredVault> {
-        StoredVault::restore(
-            dir,
-            config()?,
-            memory(),
-            sink(),
-            recovery,
-            RESTORED,
-            Some(anchor.clone()),
-        )
+        restore_as(dir, recovery, RestoreAnchor::Same(anchor.clone()))
+    }
+
+    fn restore_as(
+        dir: &Path,
+        recovery: &[u8],
+        anchor: RestoreAnchor,
+    ) -> asr_core::Result<StoredVault> {
+        StoredVault::restore(dir, config()?, memory(), sink(), recovery, RESTORED, anchor)
+    }
+
+    /// A restore that is told of no anchor ends nothing on the one that the backup's store had. It says so, as
+    /// the store that it replaces still opens.
+    #[test]
+    fn a_restore_without_the_anchor_of_the_backup_is_recorded() -> TestResult {
+        struct Kept(Mutex<Vec<SecurityEvent>>);
+        impl EventSink for Kept {
+            fn record(&self, event: &SecurityEvent) {
+                self.0.lock().unwrap().push(*event);
+            }
+        }
+        for anchored in [true, false] {
+            let old = Folder::new("restore-unanchored-old")?;
+            let anchor = FakeAnchor::new(1, 7);
+            let new = if anchored {
+                create_with(&old.0, &anchor)?
+            } else {
+                create(&old.0)?
+            };
+            let recovery = new.recovery_secret.expose().to_vec();
+            drop(new);
+            let place = copy_of(&old.0, "restore-unanchored")?;
+            let before = anchor.number()?;
+            let kept = Arc::new(Kept(Mutex::default()));
+            let restored = StoredVault::restore(
+                &place.0,
+                config()?,
+                memory(),
+                kept.clone(),
+                &recovery,
+                RESTORED,
+                RestoreAnchor::None,
+            )?;
+            drop(restored);
+            let said = kept.0.lock().unwrap();
+            let said = said.iter().filter(|event| {
+                event.kind == EventKind::OperationRefused && event.context == ANCHOR_LEFT
+            });
+            assert_eq!(said.count(), usize::from(anchored));
+            // The restored store has no anchor, and the other one goes on with its own.
+            open(&place.0)?.unlock(RESTORED)?;
+            assert_eq!(anchor.number()?, before);
+            if anchored {
+                open_with(&old.0, &anchor)?.unlock(PASSPHRASE)?;
+            }
+        }
+        Ok(())
     }
 
     /// A folder with a copy of `from`'s record and keyring, and no objects.
@@ -2076,6 +2228,187 @@ mod tests {
         Ok(())
     }
 
+    /// GHSA-49m7-f3mc-79hf.
+    /// Whichever case the caller names, an anchor that serves another store stays where it is, and so does
+    /// the folder.
+    #[test]
+    fn a_restore_checks_the_anchor_before_it_changes_anything() -> TestResult {
+        let old = Folder::new("restore-which")?;
+        let anchor = FakeAnchor::new(1, 7);
+        let new = create_with(&old.0, &anchor)?;
+        let recovery = new.recovery_secret.expose().to_vec();
+        drop(new);
+        let other = Folder::new("restore-which-other")?;
+        let others = FakeAnchor::new(2, 40);
+        drop(create_with(&other.0, &others)?);
+        let unused = FakeAnchor::new(3, 90);
+        let before = files(&old.0)?;
+
+        let refused = [
+            (
+                RestoreAnchor::Same(others.clone()),
+                ErrorKind::IntegrityFailure,
+            ),
+            (
+                RestoreAnchor::Same(unused.clone()),
+                ErrorKind::IntegrityFailure,
+            ),
+            (RestoreAnchor::New(others.clone()), ErrorKind::InvalidState),
+            (RestoreAnchor::New(anchor.clone()), ErrorKind::InvalidState),
+        ];
+        for (named, error) in refused {
+            let restored = restore_as(&old.0, &recovery, named);
+            assert_eq!(kind(restored), Some(error));
+            assert_eq!(files(&old.0)?, before);
+        }
+        assert_eq!(
+            [anchor.number()?, others.number()?, unused.number()?],
+            [8, 41, 90]
+        );
+        drop(open_with(&other.0, &others)?);
+
+        // The right ones, and nobody said that they are.
+        for named in [
+            RestoreAnchor::Same(anchor.clone()),
+            RestoreAnchor::New(unused.clone()),
+        ] {
+            for a in [&anchor, &unused] {
+                a.unnamed.store(true, Ordering::Relaxed);
+            }
+            assert_eq!(
+                kind(restore_as(&old.0, &recovery, named)),
+                Some(ErrorKind::InvalidState)
+            );
+            assert_eq!(files(&old.0)?, before);
+            assert_eq!([anchor.number()?, unused.number()?], [8, 90]);
+            for a in [&anchor, &unused] {
+                a.unnamed.store(false, Ordering::Relaxed);
+            }
+        }
+
+        // A backup from before the store had an anchor is of no anchor.
+        let plain = Folder::new("restore-which-plain")?;
+        let new = create(&plain.0)?;
+        let recovery = new.recovery_secret.expose().to_vec();
+        drop(new);
+        let same = restore_as(&plain.0, &recovery, RestoreAnchor::Same(others));
+        assert_eq!(kind(same), Some(ErrorKind::UnsupportedFormat));
+        drop(restore_as(
+            &plain.0,
+            &recovery,
+            RestoreAnchor::New(unused.clone()),
+        )?);
+        open_with(&plain.0, &unused)?.unlock(RESTORED)?;
+        Ok(())
+    }
+
+    /// With a new anchor, the ways to stop are before its first move, and between that and the second. However
+    /// it is completed, what the first try wrote does not open afterwards, and neither does the backup.
+    #[test]
+    fn a_restore_with_a_new_anchor_that_stopped_can_be_completed() -> TestResult {
+        for (allowed, moved) in [(0, false), (0, true), (1, false)] {
+            let place = Folder::new("restore-new-steps")?;
+            let new = create_with(&place.0, &FakeAnchor::new(1, 7))?;
+            let recovery = new.recovery_secret.expose().to_vec();
+            drop(new);
+            let backup = files(&place.0)?;
+            let anchor = FakeAnchor::new(2, 20);
+            anchor.moves_left.store(allowed, Ordering::Relaxed);
+            let restore = |named| restore_as(&place.0, &recovery, named);
+            assert!(restore(RestoreAnchor::New(anchor.clone())).is_err());
+            assert_eq!(anchor.number()?, 20 + allowed);
+            // A record of the new anchor goes first: a move with none would leave an anchor that is not new,
+            // and nothing for it to open or to go on from.
+            let first = files(&place.0)?;
+            assert_ne!(first.0, backup.0);
+            anchor.moves_left.store(u64::MAX, Ordering::Relaxed);
+            if allowed > 0 {
+                // The anchor is not new now. With the backup in the folder again, nothing is completed.
+                assert_eq!(
+                    kind(restore(RestoreAnchor::New(anchor.clone()))),
+                    Some(ErrorKind::InvalidState)
+                );
+                put(&place.0, &backup)?;
+                assert_eq!(
+                    kind(restore(RestoreAnchor::Same(anchor.clone()))),
+                    Some(ErrorKind::IntegrityFailure)
+                );
+                put(&place.0, &first)?;
+                drop(restore(RestoreAnchor::Same(anchor.clone()))?);
+            } else {
+                assert!(open_with(&place.0, &anchor).is_err());
+                if moved {
+                    // It stopped after the first move, and before the record that comes next.
+                    anchor.raise(20)?;
+                    assert!(open_with(&place.0, &anchor).is_err());
+                    drop(restore(RestoreAnchor::Same(anchor.clone()))?);
+                } else {
+                    drop(restore(RestoreAnchor::New(anchor.clone()))?);
+                }
+            }
+            open_with(&place.0, &anchor)?.unlock(RESTORED)?;
+            for earlier in [&backup, &first] {
+                put(&place.0, earlier)?;
+                assert!(open_with(&place.0, &anchor).is_err(), "{allowed}");
+            }
+        }
+        Ok(())
+    }
+
+    /// Someone puts back what the folder had at any moment of a restore with a new anchor that was called more
+    /// than once, and after an abandoned one: only the last store opens.
+    #[test]
+    fn a_restore_called_again_ends_what_the_first_call_wrote() -> TestResult {
+        let old = Folder::new("restore-again-old")?;
+        let new = create_with(&old.0, &FakeAnchor::new(1, 7))?;
+        let recovery = new.recovery_secret.expose().to_vec();
+        drop(new);
+        for another_store in [false, true] {
+            let place = copy_of(&old.0, "restore-again")?;
+            let anchor = FakeAnchor::new(2, 20);
+            anchor.moves_left.store(0, Ordering::Relaxed);
+            let restore = || restore_as(&place.0, &recovery, RestoreAnchor::New(anchor.clone()));
+            let mut left = Vec::new();
+            for _ in 0..3 {
+                assert!(restore().is_err());
+                left.push(files(&place.0)?);
+            }
+            anchor.moves_left.store(u64::MAX, Ordering::Relaxed);
+            let other = Folder::new("restore-again-other")?;
+            let (last, passphrase) = if another_store {
+                drop(create_with(&other.0, &anchor)?);
+                (&other.0, PASSPHRASE)
+            } else {
+                drop(restore()?);
+                (&place.0, RESTORED)
+            };
+            let present = files(last)?;
+            for earlier in &left {
+                put(&place.0, earlier)?;
+                assert!(open_with(&place.0, &anchor).is_err(), "{another_store}");
+            }
+            put(last, &present)?;
+            open_with(last, &anchor)?.unlock(passphrase)?;
+        }
+        Ok(())
+    }
+
+    /// An anchor with no number before its own is refused before anything changes.
+    #[test]
+    fn a_restore_with_a_new_anchor_at_zero_changes_nothing() -> TestResult {
+        let place = Folder::new("restore-zero")?;
+        let new = create_with(&place.0, &FakeAnchor::new(1, 7))?;
+        let recovery = new.recovery_secret.expose().to_vec();
+        drop(new);
+        let before = files(&place.0)?;
+        let anchor = FakeAnchor::new(2, 0);
+        let restored = restore_as(&place.0, &recovery, RestoreAnchor::New(anchor.clone()));
+        assert_eq!(kind(restored), Some(ErrorKind::InvalidState));
+        assert_eq!(files(&place.0)?, before);
+        assert_eq!(anchor.number()?, 0);
+        Ok(())
+    }
+
     /// Once the vault is stored, its recovery secret is given out, also if the folder was renamed
     /// meanwhile and if the anchor did not move either.
     #[cfg(unix)]
@@ -2131,7 +2464,11 @@ mod tests {
                 sink(),
                 &recovery,
                 RESTORED,
-                anchored.then(|| anchor.clone() as Arc<dyn StoreAnchor>),
+                if anchored {
+                    RestoreAnchor::Same(anchor.clone())
+                } else {
+                    RestoreAnchor::None
+                },
             )?;
             let listing = |dir: &Path| -> std::io::Result<_> {
                 Ok((files(dir)?, std::fs::read_dir(dir.join(OBJECTS))?.count()))

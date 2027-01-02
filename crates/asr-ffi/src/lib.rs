@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! ASR's C ABI, `include/asr.h`. For products in C, C++ and Go; a
 //! product in Rust uses the crates directly, and nothing in the workspace depends on this one.
 //!

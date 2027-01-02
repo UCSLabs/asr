@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! Part 2: the kernel's own list of the programs that it ran (IMA, PCR 10), against the list of what
 //! may run.
 //!

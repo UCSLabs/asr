@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! A vault: one product's secrets in one trust domain, behind the security state machine.
 //!
 //! - Created or opened `SEALED`. [`Vault::unlock`] derives the unlock key (Argon2id), opens the

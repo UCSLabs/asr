@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! ASR security policy: a versioned, strictly parsed, signed, product-specific policy (schema
 //! v1, TOML) and the rules around it.
 //!

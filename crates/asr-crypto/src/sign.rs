@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! ML-DSA-87 (FIPS 204) signatures: NIST security category 5, the parameter set CNSA 2.0 names.
 //!
 //! - **Non-exportable signing keys.** [`MlDsa87SigningKey`] has no method that returns its seed or

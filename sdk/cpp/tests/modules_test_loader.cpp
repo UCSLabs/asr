@@ -1,6 +1,8 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
+
 // Makes modules_test's library a plug-in: loaded with dlopen, so not named when the program is linked. Both use
 // one libasr_ffi.so. See modules_test.cpp.
-// SPDX-License-Identifier: MIT
 #include <dlfcn.h>
 
 #include <cstdio>

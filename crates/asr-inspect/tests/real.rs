@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! The test binary itself as a real artefact, and `check`.
 
 use asr_core::ErrorKind;

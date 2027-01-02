@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! Any bytes as a stored vault's state record and as a policy floor.
 
 use asr_core::{Error, ErrorKind, Result, StoreAnchor};
@@ -22,6 +24,9 @@ impl StoreAnchor for Constant {
     }
     fn unused(&self) -> Result<bool> {
         Ok(true)
+    }
+    fn named(&self) -> bool {
+        true
     }
     fn raise(&self, _: u64) -> Result<()> {
         Ok(())

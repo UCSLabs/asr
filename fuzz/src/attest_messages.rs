@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! What a host and its verifier read of each other: a question, evidence, and in it the TPM's
 //! statement and the kernel's list of programs. A verifier reads all but the first from a host that
 //! may be bad.

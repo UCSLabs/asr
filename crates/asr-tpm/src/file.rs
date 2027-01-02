@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! The format of the host's half. Version 4, all numbers big-endian:
 //!
 //! | Field | Size | Meaning |
@@ -36,6 +38,9 @@ const MAX_PART: usize = 1024;
 pub(crate) const HALF_LEN: usize = 32;
 
 /// The second object of a planned update, and the only number of the seal's counter at which it opens.
+///
+/// Where that number is the one before the seal's, the update is near its end, or at its beginning. **At its
+/// beginning there is no second object yet:** the counter is past that number, and what is here opens nothing.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Update {
     pub(crate) number: u64,
@@ -100,6 +105,13 @@ pub(crate) struct Parsed<'a> {
 }
 
 impl HostFile {
+    /// Whether the second object is here, and its number is the one that the seal demands too.
+    pub(crate) fn update_sealed(&self) -> bool {
+        self.update
+            .as_ref()
+            .is_some_and(|update| update.number == self.seal.1)
+    }
+
     /// What stands before the host's half.
     pub(crate) fn front() -> Out {
         Out::new().raw(&MAGIC).u8(VERSION)

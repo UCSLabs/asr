@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! The checks behind the fuzz targets of ASR.
 //!
 //! Each module has one `check(data: &[u8])`. A target in `fuzz_targets/` calls it, and

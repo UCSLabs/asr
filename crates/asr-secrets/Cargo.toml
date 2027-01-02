@@ -1,10 +1,16 @@
 [package]
-name = "asr-secrets"
+name = "ucslabs-asr-secrets"
 description = "ASR Hardened Secret Protection System: classified secrets, opaque handles, encrypted objects, sealing"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+repository.workspace = true
+keywords.workspace = true
+
+# The crate is used under its short name: `use asr_secrets::...`.
+[lib]
+name = "asr_secrets"
 
 [lints]
 workspace = true

@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
 // SPDX-License-Identifier: MIT
 
 //go:build linux && amd64

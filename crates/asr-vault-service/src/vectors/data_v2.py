@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 UCS Labs Limited
+# SPDX-License-Identifier: MIT
 """The test vector of the vault's sealed data, format version 2, made without ASR.
 
 Python's hmac for HKDF, and the `cryptography` package (OpenSSL) for AES-256-GCM-SIV:

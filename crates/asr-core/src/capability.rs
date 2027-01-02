@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! Explicit capability discovery.
 //!
 //! Every security capability ASR knows about has one of three statuses in a

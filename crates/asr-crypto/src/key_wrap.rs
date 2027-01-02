@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! A key sealed under a 256-bit symmetric wrapping key that the caller holds elsewhere: the operating system's key store, or a credential of the host.
 //!
 //! ASR does not ask the key store. The product does, and gives the 32 bytes here. This module holds

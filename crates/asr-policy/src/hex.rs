@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! Lowercase hexadecimal, for fingerprints, signatures and key files. Strict: even length, hex
 //! digits only.
 

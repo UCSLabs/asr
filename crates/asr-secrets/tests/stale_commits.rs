@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! A credential change commits only onto the keyring it was built from. `Vault` holds no lock
 //! while a change opens the keyring, runs Argon2id and lends a new recovery secret to `deliver`,
 //! and its lifecycle state can leave and come back meanwhile (a quarantine, a recovery, a reset).

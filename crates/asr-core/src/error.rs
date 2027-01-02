@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! One error type for the whole runtime.
 //!
 //! An [`Error`] carries a kind, a `&'static str` context and optionally the capability that was

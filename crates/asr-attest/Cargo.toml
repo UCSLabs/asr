@@ -1,10 +1,16 @@
 [package]
-name = "asr-attest"
-description = "ASR attestation: a host proves to a verifier of ours how it started, and gets the part that opens its root key"
+name = "ucslabs-asr-attest"
+description = "ASR attestation: a host proves to a verifier that you run how it started, and gets the part that opens its root key"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+repository.workspace = true
+keywords.workspace = true
+
+# The crate is used under its short name: `use asr_attest::...`.
+[lib]
+name = "asr_attest"
 
 [lints]
 workspace = true
@@ -22,9 +28,11 @@ asr-crypto = { workspace = true, features = ["key-wrap", "ml-kem"] }
 [target.'cfg(target_os = "linux")'.dependencies]
 asr-tpm = { workspace = true, optional = true }
 
-# Both sides, so that every test and lint of the workspace sees them.
+# Both sides, so that every test and lint of the workspace sees them. It gives no version on purpose: Cargo leaves a
+# dev-dependency that has only a path out of the package it publishes. With a version, the first upload would need
+# this crate to be on crates.io already.
 [dev-dependencies]
-asr-attest = { path = ".", features = ["host", "verifier"] }
+asr-attest = { package = "ucslabs-asr-attest", path = ".", features = ["host", "verifier"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 asr-tpm = { workspace = true, features = ["test-hooks"] }

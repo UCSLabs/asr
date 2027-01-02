@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! Commands and sessions.
 //!
 //! **Sessions.** A session is bound to the sealed object, whose authorisation value is the host secret:
@@ -48,8 +50,10 @@ pub(crate) enum Command {
     Quote = 0x0158,
     Unseal = 0x015e,
     FlushContext = 0x0165,
+    NvReadPublic = 0x0169,
     PolicyAuthValue = 0x016b,
     StartAuthSession = 0x0176,
+    GetCapability = 0x017a,
     PcrRead = 0x017e,
     PolicyPcr = 0x017f,
     #[cfg(test)]
@@ -58,8 +62,6 @@ pub(crate) enum Command {
     Hmac = 0x0155,
     #[cfg(test)]
     PolicyCommandCode = 0x016c,
-    #[cfg(test)]
-    GetCapability = 0x017a,
     #[cfg(any(test, feature = "test-hooks"))]
     PcrExtend = 0x0182,
 }
@@ -227,9 +229,10 @@ fn refusal(command: Command, code: u32) -> Error {
             ErrorKind::IntegrityFailure,
             "the sealed key is not from this TPM, or was changed",
         ),
-        (Command::NvRead | Command::NvIncrement | Command::PolicyNv, HANDLE) => {
-            Error::new(ErrorKind::InvalidState, COUNTER_GONE)
-        }
+        (
+            Command::NvRead | Command::NvIncrement | Command::PolicyNv | Command::NvReadPublic,
+            HANDLE,
+        ) => Error::new(ErrorKind::InvalidState, COUNTER_GONE),
         (_, COMMAND_CODE) => unqualified("the TPM lacks a command"),
         (Command::NvDefineSpace, NV_SPACE) => Error::new(
             ErrorKind::ResourceLimit,

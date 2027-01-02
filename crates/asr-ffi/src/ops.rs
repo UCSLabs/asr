@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! The C ABI's operations, on plain Rust values: `abi.rs` has already turned every pointer into
 //! a slice, a string or a number, and calls these. No unsafe code, and no logic beyond checking
 //! arguments, calling the Rust API and mapping the result.

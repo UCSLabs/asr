@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
+
 use super::*;
 
 const VECTORS: &str = include_str!("../../asr-crypto/src/vectors/rfc8452_aes256gcmsiv.txt");

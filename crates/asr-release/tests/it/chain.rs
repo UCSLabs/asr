@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! The chain over bytes, against Releases signed by OpenSSL through the release tooling
 //! (`fixtures/make.sh`).
 

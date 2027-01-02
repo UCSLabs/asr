@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! asr-inspect: verify the compiled artefact, not the compiler flags.
 //!
 //! [`inspect`] reads a built executable or shared library (ELF, PE or Mach-O) and reports, per
@@ -20,6 +22,10 @@
 //! a feature (a stack-protector finding means the image imports the guard's failure handler, so
 //! some code calls it; on PE a security cookie alone, which the C runtime sets up for every
 //! image, proves nothing and reads as not inspectable), and `code-signature-blob-present` does not validate any signature.
+//!
+//! **Nor do they say what the program does once it runs.** They say what the kernel and the loader apply at its
+//! start. Any program can undo that, and a file made to mislead can read as present and run without the
+//! protection. This finds a build that lost one. It is no judgement on who built it.
 
 mod elf;
 mod macho;
@@ -193,15 +199,16 @@ impl fmt::Display for Arch {
 #[non_exhaustive]
 pub enum Property {
     /// Position-independent executable. ELF: `ET_DYN` with an interpreter or `DF_1_PIE`, and
-    /// nothing in its `PT_LOAD` headers that fixes or narrows the address: the first has file bytes,
-    /// and no alignment is above the architecture's linker default (2 MiB on x86_64, 64 KiB on aarch64
+    /// nothing in its `PT_LOAD` headers that fixes or narrows the address: the first has file bytes and
+    /// starts in the lowest 4 KiB page, and no alignment is above the architecture's linker default (2 MiB on x86_64, 64 KiB on aarch64
     /// and ARM, 4 KiB on x86) or not a power of two. PE: `DYNAMIC_BASE`, relocations kept, and a
     /// base-relocation table the loader can use (not inspectable if there is one it cannot).
     /// Mach-O: `MH_PIE`.
     Pie,
     /// Non-executable stack. ELF: `PT_GNU_STACK` present and not executable; not inspectable in a static
     /// program, whose own start-up code decides it for the stacks of its threads, nor with an interpreter
-    /// other than glibc's or musl's loader. PE: `NX_COMPAT`.
+    /// other than glibc's or musl's loader. A program that names a loader and needs no shared library
+    /// counts as static. PE: `NX_COMPAT`.
     /// Mach-O: `MH_ALLOW_STACK_EXECUTION` clear.
     Nx,
     /// No loadable segment or section is both writable and executable. ELF: and no text
@@ -216,7 +223,8 @@ pub enum Property {
     /// and every slot the PLT relocations write; plus immediate binding. The dynamic section is
     /// read where the loader maps it. Not inspectable unless something known to protect the range runs:
     /// glibc's or musl's loader as the interpreter (a shared library is protected by the loader of the
-    /// program that uses it). So never present in a static program. Not inspectable without a
+    /// program that uses it). So never present in a static program, nor in one that names a loader and
+    /// needs no shared library. Not inspectable without a
     /// dynamic section, which says where the PLT slots are, nor on any other architecture, whose largest
     /// page is not known. Not applicable to PE and Mach-O.
     FullRelro,
@@ -233,11 +241,13 @@ pub enum Property {
     ControlFlowGuard,
     /// Shadow stack. PE: CET compatibility in the debug directory. ELF x86: `GNU_PROPERTY_X86_FEATURE_1_SHSTK`;
     /// not inspectable in a static program, whose own start-up code turns it on, nor with an interpreter
-    /// other than glibc's or musl's loader.
+    /// other than glibc's or musl's loader. A program that names a loader and needs no shared library
+    /// counts as static.
     CetShadowStack,
     /// Indirect branch tracking. ELF x86: IBT. ELF aarch64: BTI (the same idea). Not inspectable
-    /// where the shadow stack is not. For BTI in a static program that is on purpose, though the kernel
-    /// applies it: one rule for every static program.
+    /// where the shadow stack is not, a program that names a loader and needs no shared library included.
+    /// For BTI in a static program that is on purpose, though the kernel applies it: one rule for every
+    /// static program.
     IndirectBranchTracking,
     /// ELF has neither `DT_RPATH` nor `DT_RUNPATH`. Not applicable elsewhere.
     NoRpath,
@@ -464,8 +474,8 @@ pub fn check(report: &Report, required: &[Property]) -> Vec<Failure> {
 ///
 /// # Errors
 ///
-/// - [`ErrorKind::InvalidArgument`]: empty input, or an ELF, PE or Mach-O image that is malformed
-///   or truncated.
+/// - [`ErrorKind::InvalidArgument`]: empty input, an ELF, PE or Mach-O image that is malformed
+///   or truncated, or a PE or Mach-O image that musl's loader would map as an ELF one.
 /// - [`ErrorKind::ResourceLimit`]: more than [`MAX_INPUT_BYTES`] bytes, or ELF program headers
 ///   whose segments overlap so much that reading them would cost more than [`WORK_FACTOR`] times
 ///   the input.
@@ -524,11 +534,33 @@ pub fn inspect(bytes: &[u8]) -> Result<Report> {
             ));
         }
     };
+    if format != Format::Elf && reads_as_elf(bytes) {
+        return Err(malformed(
+            "PE or Mach-O image that a loader could map as an ELF image",
+        ));
+    }
     Ok(Report {
         format,
         arch,
         findings,
     })
+}
+
+/// Whether musl's loader takes these bytes for an ELF image, whatever their magic number says. Its
+/// `map_library` looks at one field only, `e_type` at offset 16: an executable or a shared library, in the
+/// byte order of the machine it runs on. The kernel and glibc's loader ask for ELF's magic number, and
+/// Windows and macOS for that of their own format. No file says which machine will open it, so either order is
+/// refused, whatever machine the image is for.
+///
+/// In a PE image the field is the stack pointer of the DOS program (0xb8 from every usual linker), and in a
+/// Mach-O image the number of load commands, of which a program or a library has more than three.
+fn reads_as_elf(bytes: &[u8]) -> bool {
+    let Some(&[a, b]) = bytes.get(16..18) else {
+        return false;
+    };
+    [u16::from_le_bytes([a, b]), u16::from_be_bytes([a, b])]
+        .iter()
+        .any(|&etype| [object::elf::ET_EXEC.0, object::elf::ET_DYN.0].contains(&etype))
 }
 
 pub(crate) fn malformed(context: &'static str) -> Error {

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! Randomness from the operating system's CSPRNG only. There is no fallback: if the OS source
 //! fails, the operation fails.
 

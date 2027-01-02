@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! The host's side: it answers a verifier's question, and opens its root key with what comes back.
 
 use core::time::Duration;

@@ -1,3 +1,6 @@
+/* SPDX-FileCopyrightText: 2026 UCS Labs Limited */
+/* SPDX-License-Identifier: MIT */
+
 /*
  * The C test program for asr.h. It calls every function,
  * every error path, a double close, a use after close, a double free, a foreign pointer to
@@ -9,8 +12,6 @@
  *   SIGNATURE  its detached signature file
  *   ANCHOR     the raw 64-byte SLH-DSA-SHA2-256s public key it was signed with
  *   WORKDIR    an empty folder the program may write in
- *
- * SPDX-License-Identifier: MIT
  */
 #define _POSIX_C_SOURCE 200809L
 #include "asr.h"

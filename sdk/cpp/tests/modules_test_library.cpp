@@ -1,4 +1,7 @@
-// See modules_test.cpp. SPDX-License-Identifier: MIT
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
+
+// See modules_test.cpp.
 #include "modules_test.hpp"
 
 void lend_there(const asr::secret& secret, const std::function<void()>& f) {

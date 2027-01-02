@@ -29,7 +29,8 @@ someone reading physical memory while the vault is unlocked.
    authenticated before use and refused if it fails.
 3. **Policy boundary.** Policy files and signature files are untrusted until verified against a
    deployment-supplied anchor.
-4. **Build boundary.** Binaries are untrusted until `asr-inspect` checks them. A release can run
+4. **Build boundary.** A binary counts as hardened only once `asr-inspect` has checked it. That finds a build that lost a
+   protection, not one made to mislead ([known-limitations.md](known-limitations.md)). A release can run
    the check before signing (`asr-policy artefact-requirements`, then `asr-inspect --requirements`).
 5. **Product and trust-domain boundary.** Each product and domain has its own key hierarchy; one
    product's compromise does not give another's keys (INV-014, INV-019).

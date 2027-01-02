@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! The process-wide page-lock registry.
 //!
 //! `mlock` and `VirtualLock` do not nest: two buffers can share a page, and unlocking the page for

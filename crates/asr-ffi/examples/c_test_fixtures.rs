@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! Writes what the C test program and the C fuzz harness need (tests/c/run.sh): the shipped
 //! example-client profile, its detached signature, and the raw public key it was signed with.
 //!

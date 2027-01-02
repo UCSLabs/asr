@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! What the C ABI hands out, kept here by number. No unsafe code.
 //!
 //! - **Objects** (`asr_runtime*`, `asr_vault*`) are keys into [`RUNTIMES`] and [`VAULTS`]: a

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! Non-sensitive security events.
 //!
 //! A [`SecurityEvent`] is built only from enums and `&'static str`, so it cannot carry a key, a

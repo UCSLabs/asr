@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! What a vault may do. The product's vault program states it in its code, as constants: every name,
 //! context and check here is `'static`, so that nothing read when the program runs can widen it.
 
@@ -14,6 +16,11 @@ use asr_vault_protocol::row::KEY_LEN;
 const MAX_CONNECTIONS: usize = 256;
 /// The most keys that one connection may hold.
 const MAX_HANDLES: usize = 1024;
+/// Room for the mappings of one thread: its stack, the one for signals, the allocator's for the thread, and
+/// the guard of each, which makes six.
+const THREAD_MAPPINGS: usize = 8;
+/// Room for the program's own: its libraries, its heap and large buffers. A program has some tens.
+const PROGRAM_MAPPINGS: usize = 1024;
 
 /// What a kind of key is for. One key, one purpose.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -123,6 +130,9 @@ pub struct MemoryNeed {
     /// What they take of `RLIMIT_MEMLOCK`, `LimitMEMLOCK=` in the unit: whole pages and two guard pages
     /// for each buffer, so three pages for each key. It depends on the host's page size.
     pub locked: usize,
+    /// The memory mappings of the vault's process: three for each buffer, and room for a thread for each
+    /// connection, one for each socket, and the program. The host's `vm.max_map_count` has to allow them.
+    pub mappings: usize,
 }
 
 impl MemoryNeed {
@@ -132,6 +142,8 @@ impl MemoryNeed {
         self.bytes = more(self.bytes, len);
         self.buffers = more(self.buffers, 1);
         self.locked = more(self.locked, secret_buffer_locks(len));
+        // The guard pages cannot be used as the data is, so each is a mapping of its own.
+        self.mappings = more(self.mappings, 3);
     }
 }
 
@@ -175,6 +187,7 @@ impl Policy {
             bytes: 0,
             buffers: 0,
             locked: 0,
+            mappings: PROGRAM_MAPPINGS,
         };
         total.add(2, KEY_LEN);
         for caller in self.callers {
@@ -191,6 +204,10 @@ impl Policy {
                 KEY_LEN,
             );
             total.add(caller.connections, work);
+            let threads = caller.connections.saturating_add(1);
+            total.mappings = total
+                .mappings
+                .saturating_add(threads.saturating_mul(THREAD_MAPPINGS));
         }
         total
     }

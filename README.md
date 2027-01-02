@@ -20,7 +20,8 @@ when it starts.
   elliptic curves. The algorithms come from existing Rust libraries: we do not write our own.
 - **Checks a signed policy at start-up.** If the machine cannot provide something the policy requires, the program does not
   start.
-- **Checks built binaries.** `asr-inspect` reads Linux, Windows and macOS binaries and reports their hardening.
+- **Checks built binaries.** `asr-inspect` reads Linux, Windows and macOS binaries and reports their hardening. It finds a build that lost
+  a protection.
 - **Checks the running program.** On Linux, it can check that the program is the one its signed release lists.
 
 ASR is written in Rust. It has a C interface, and C++ and Go kits for Linux on x86-64.
@@ -33,6 +34,7 @@ ASR is written in Rust. It has a C interface, and C++ and Go kits for Linux on x
   every TPM qualifies. [The TPM guide](docs/tpm.md) says what is needed.
 - **It does not prove anything about a machine to outsiders.** The attestation library lets a machine show how it started to a verifier that
   you run yourself. It is tested on a software TPM only.
+- **Its check of binaries does not make a stranger's program safe to run.** A file made to mislead can pass it.
 - **There is no Secure Enclave, Windows key storage (CNG) or HSM support.**
 - **Platforms differ.** Linux has the most protection. Some features do not exist on Windows or macOS.
 
@@ -40,9 +42,29 @@ The full list, with the risk that each gap leaves, is in [known limitations](doc
 
 Nothing in ASR depends on an attacker not knowing how it works. That is why it can be public.
 
+## Use it in a Rust program
+
+ASR's crates are on [crates.io](https://crates.io/search?q=ucslabs-asr), and every name there starts with `ucslabs-asr-`. Crates called `asr` or
+`asr-core` are other people's. To take one:
+
+```bash
+cargo add ucslabs-asr-runtime
+```
+
+- **In code it has its short name:** `use asr_runtime::...`. This page uses the short names too.
+- **Take every ASR crate at the same version.**
+- **Keep overflow checks on** in your own release builds, as ASR's build does. Cargo does not take that setting from a library:
+
+  ```toml
+  [profile.release]
+  overflow-checks = true
+  ```
+
+The C library, `asr-ffi`, is not on crates.io. Build it from this repository.
+
 ## Try it
 
-You need [Rust](https://rustup.rs). `rust-toolchain.toml` names the exact version, and `rustup` installs it. ASR is not on crates.io.
+You need [Rust](https://rustup.rs). `rust-toolchain.toml` names the exact version, and `rustup` installs it.
 
 Run the tests:
 
@@ -53,7 +75,7 @@ cargo test --locked --workspace
 See which of the basic protections work on your machine:
 
 ```bash
-cargo run --locked -p asr-policy-tool -- capabilities
+cargo run --locked -p ucslabs-asr-policy-tool -- capabilities
 ```
 
 This build leaves the optional ones out, such as guard pages and the TPM, and shows them as `not-implemented`.
@@ -62,7 +84,7 @@ This build leaves the optional ones out, such as guard pages and the TPM, and sh
 Check an example policy:
 
 ```bash
-cargo run --locked -p asr-policy-tool -- validate profiles/example-server.toml
+cargo run --locked -p ucslabs-asr-policy-tool -- validate profiles/example-server.toml
 ```
 
 ## What is in this repository
@@ -234,7 +256,7 @@ A TPM qualifies only if it has an AES-256 storage key and its SHA-384 PCRs are o
 
 - Root keys that open only on one host, and only with Secure Boot on under the same keys.
 - A counter in the TPM that refuses an old copy of a store.
-- Planned firmware updates, and retiring a seal.
+- Planned firmware updates, and retiring a seal. Retiring lists the TPM's other counters that look like ASR's.
 - Signed quotes of how the host started.
 - Symmetric cryptography only, with no weaker fallback.
 

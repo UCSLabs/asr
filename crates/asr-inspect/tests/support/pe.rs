@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! A builder for small synthetic PE images, test-only. `FileAlignment` is 0x200 and
 //! `SectionAlignment` is a page (0x1000), as linkers write them, so an RVA is not its file offset;
 //! a spec may lower `SectionAlignment` to 0x200, where they are equal. All directory data sits in

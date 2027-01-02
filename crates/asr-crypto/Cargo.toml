@@ -1,10 +1,18 @@
 [package]
-name = "asr-crypto"
+name = "ucslabs-asr-crypto"
 description = "ASR software crypto provider: AES-256-GCM-SIV, SHA-384, HMAC/HKDF-SHA-384, ML-DSA-87, SLH-DSA-SHA2-256s, ML-KEM-1024, Argon2id"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+repository.workspace = true
+keywords.workspace = true
+# Only the crates that do cryptography say so: a product's crypto inventory lists each one that does.
+categories = ["cryptography"]
+
+# The crate is used under its short name: `use asr_crypto::...`.
+[lib]
+name = "asr_crypto"
 
 [lints]
 workspace = true

@@ -1,10 +1,16 @@
 [package]
-name = "asr-inspect"
+name = "ucslabs-asr-inspect"
 description = "ASR compiled-artefact inspection: ELF, PE and Mach-O hardening properties"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+repository.workspace = true
+keywords.workspace = true
+
+# The crate is used under its short name: `use asr_inspect::...`.
+[lib]
+name = "asr_inspect"
 
 [lints]
 workspace = true

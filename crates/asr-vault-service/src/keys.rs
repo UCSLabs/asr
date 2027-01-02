@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! The vault's root keys, and the key rows wrapped under them.
 
 use std::fmt;

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! Checked reads. Everything read with it came from another machine.
 
 use asr_core::{Error, ErrorKind, Result};

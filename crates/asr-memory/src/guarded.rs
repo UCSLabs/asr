@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
+
 // UNSAFE WRAPPER: [UNSAFE-0001] Guard pages around a secret buffer, and on Linux pages
 // from memfd_secret, out of the kernel's direct map. Making a page inaccessible (mprotect),
 // mapping and unmapping a descriptor (mmap, munmap), the memfd_secret system call, taking
@@ -849,7 +852,7 @@ mod tests {
                     "ASR_REQUIRE_SECRET_MEMORY=1 and secret memory is unavailable: {}",
                     failure.error.context()
                 );
-                println!("secret memory unavailable here; skipped");
+                crate::to_log("SKIPPED, in whole or in part: secret memory unavailable here");
                 false
             }
         }

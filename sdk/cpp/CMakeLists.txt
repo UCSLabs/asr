@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 UCS Labs Limited
+# SPDX-License-Identifier: MIT
+
 # ASR for C++: the target asr::asr, with asr.hpp, asr.h and the library.
 #
 #   add_subdirectory(<repository>/sdk/cpp asr)

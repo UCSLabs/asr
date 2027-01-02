@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! Key derivation: HKDF-SHA-384 for keys from keys, Argon2id for keys from passwords.
 
 use asr_core::{Error, ErrorKind, Result};

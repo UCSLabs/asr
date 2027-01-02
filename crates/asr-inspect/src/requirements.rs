@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! Requirements per binary format, read from a requirements file.
 //!
 //! `asr-policy artefact-requirements` writes this file from a policy's `[build.artefact]` lists;

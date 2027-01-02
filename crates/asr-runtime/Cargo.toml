@@ -1,10 +1,16 @@
 [package]
-name = "asr-runtime"
+name = "ucslabs-asr-runtime"
 description = "ASR start-up for a product: verify its policy, harden the process, probe and check capabilities, build vault settings"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+repository.workspace = true
+keywords.workspace = true
+
+# The crate is used under its short name: `use asr_runtime::...`.
+[lib]
+name = "asr_runtime"
 
 [lints]
 workspace = true

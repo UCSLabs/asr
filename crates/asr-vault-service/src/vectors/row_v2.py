@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 UCS Labs Limited
+# SPDX-License-Identifier: MIT
 """The test vector of a key row of the vault, format ASRB version 2, made without ASR.
 
 Python's hmac for HKDF, and the `cryptography` package (OpenSSL) for AES-256-GCM-SIV:

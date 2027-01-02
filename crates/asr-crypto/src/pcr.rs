@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! Values of a TPM's PCRs that are the same on every host, so that they say nothing about one.
 //!
 //! A PCR of SHA-384 starts at a fixed value and only ever becomes the hash of what it was and of what is

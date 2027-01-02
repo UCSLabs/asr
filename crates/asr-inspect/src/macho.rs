@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! Mach-O inspection. Header flags, load commands, segments and the symbol table.
 
 use std::collections::BTreeMap;

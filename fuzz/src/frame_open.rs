@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! What one end of a sealed channel does with whatever arrives (`asr_seal`).
 
 use asr_core::ErrorKind;

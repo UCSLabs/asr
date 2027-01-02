@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! What this crate makes in a TPM: a storage key, sealed objects, and a counter.
 //!
 //! Every template here names AES-256, SHA-384 and nothing classical.
@@ -9,7 +11,7 @@ use asr_crypto::pcr::says_nothing;
 use asr_memory::{SecretBuf, SensitiveMemory};
 use zeroize::Zeroizing;
 
-use crate::answer::{created, pcr_values, selection};
+use crate::answer::{HANDLES, capabilities, created, pcr_values, selection};
 use crate::tpm::{
     Authority, COUNTER_GONE, Command, ENCRYPT_COMMAND, Entity, NO_SCHEME, NV_TAKEN, PCRS_MOVED,
     RH_OWNER, Session, SessionKind, Tpm, handle_name, name_of, unqualified,
@@ -87,6 +89,10 @@ pub(crate) enum Of {
     Attempts,
     Store,
 }
+
+/// How many indices one answer is asked for, and how many answers are read: far more than any chip has room for.
+const LISTED_AT_ONCE: u32 = 64;
+const MAX_LISTS: usize = 256;
 
 /// How many places a host's store counter may be at. The first is another's in one case of four million.
 const STORE_PLACES: u8 = 16;
@@ -429,6 +435,26 @@ impl Tpm {
         }
     }
 
+    /// Refuse an object whose public area does not make this demand, with PCR 7 as it is now. That the area is
+    /// the object's own is what the TPM sees to when it loads it.
+    pub(crate) fn demands(&mut self, sealed: &Sealed, demand: Demand) -> Result<()> {
+        let pcr = self.start_up_pcr()?;
+        if sealed
+            .public
+            .starts_with(sealed_public(&demand.policy(&pcr)?).bytes())
+        {
+            return Ok(());
+        }
+        Err(Error::new(
+            ErrorKind::PolicyViolation,
+            if demand.start_up() {
+                "the host did not start as it did when the key was sealed (PCR 7)"
+            } else {
+                "the sealed key makes another demand"
+            },
+        ))
+    }
+
     fn unseal_once(
         &mut self,
         sealed: &Sealed,
@@ -437,20 +463,7 @@ impl Tpm {
         memory: &SensitiveMemory,
         len: usize,
     ) -> Result<SecretBuf> {
-        let pcr = self.start_up_pcr()?;
-        if !sealed
-            .public
-            .starts_with(sealed_public(&demand.policy(&pcr)?).bytes())
-        {
-            return Err(Error::new(
-                ErrorKind::PolicyViolation,
-                if demand.start_up() {
-                    "the host did not start as it did when the key was sealed (PCR 7)"
-                } else {
-                    "the sealed key makes another demand"
-                },
-            ));
-        }
+        self.demands(sealed, demand)?;
         self.with_object(sealed, |tpm, object| {
             let session = tpm.session(SessionKind::Policy, object.handle, auth)?;
             let handle = session.handle;
@@ -664,6 +677,68 @@ impl Tpm {
             }
         }
         Ok(Found::Nothing(free))
+    }
+
+    /// Whether the TPM says that it has a counter of the form of ours at `index`, whoever made it. Nobody's
+    /// secret is needed for that, **and the answer has no HMAC:** it is enough for a warning, and never for
+    /// saying that a seal has ended.
+    pub(crate) fn has_counter_at(&mut self, index: u32) -> Result<bool> {
+        if !(NV_FIRST..NV_FIRST + NV_COUNT).contains(&index) {
+            return Err(Error::new(
+                ErrorKind::InvalidArgument,
+                "no seal has this index",
+            ));
+        }
+        // All three kinds look the same from outside.
+        let ours = Counter {
+            index,
+            of: Of::Seal,
+        };
+        let there = [Entity {
+            handle: index,
+            name: &[],
+        }];
+        match self.run(Command::NvReadPublic, &there, Out::new(), Authority::None) {
+            Ok(done) => Ok(In(&done.parameters).sized()? == ours.public(true)),
+            Err(e) if e.context() == COUNTER_GONE => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Every index at which the TPM says that it has a counter of the form of ours, whoever made it, from the
+    /// lowest up: what [`crate::Retired::other_counters`] is made of. [`crate::HostSeal::retire`] gives no list with an
+    /// error, [`crate::NO_HALVES`] among them, so a caller that wants one then asks for it first.
+    /// **The TPM's answer has no HMAC.** `docs/tpm.md`, "Other seals in the TPM".
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::Platform`], or what reading the answer gives, if the TPM does not give the whole list: a part of
+    /// it must not pass for all.
+    pub fn counters_like_ours(&mut self) -> Result<Vec<u32>> {
+        let malformed = || Error::new(ErrorKind::Platform, "the TPM's list of its indices");
+        let end = NV_FIRST + NV_COUNT;
+        let (mut found, mut from) = (Vec::new(), NV_FIRST);
+        for _ in 0..MAX_LISTS {
+            let asked = Out::new().u32(HANDLES).u32(from).u32(LISTED_AT_ONCE);
+            let done = self.run(Command::GetCapability, &[], asked, Authority::None)?;
+            let (more, indices) = capabilities(&done.parameters, HANDLES)?;
+            // In rising order, or the next question would miss some.
+            let ordered = indices.is_sorted_by(|a, b| a < b);
+            if !ordered || indices.first().is_some_and(|first| *first < from) {
+                return Err(malformed());
+            }
+            for index in indices.iter().copied().filter(|index| *index < end) {
+                if self.has_counter_at(index)? {
+                    found.push(index);
+                }
+            }
+            match indices.last() {
+                Some(last) if more && *last < end - 1 => from = last + 1,
+                None if more => return Err(malformed()),
+                _ => return Ok(found),
+            }
+        }
+        Err(malformed())
     }
 
     /// Remove a counter, as the TPM's owner may. **Its number does not come back:** the next counter that

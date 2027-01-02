@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! `asr-policy`: validate, verify, sign and check ASR security policies.
 //!
 //! Exit codes: 0 success, 1 a check failed (invalid policy, bad signature, missing capability),
