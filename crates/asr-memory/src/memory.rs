@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! Secret buffers, the runtime that accounts for them, and its limits.
 
 use std::fmt;
@@ -469,10 +471,14 @@ mod tests {
             });
             match probe.alloc(1) {
                 Ok(_) => kinds.push(BufferKind::SecretMemory),
-                Err(error) => assert!(
-                    std::env::var_os("ASR_REQUIRE_SECRET_MEMORY").is_none_or(|v| v != "1"),
-                    "ASR_REQUIRE_SECRET_MEMORY=1 and secret memory is unavailable: {error}"
-                ),
+                Err(error) => {
+                    assert!(
+                        std::env::var_os("ASR_REQUIRE_SECRET_MEMORY").is_none_or(|v| v != "1"),
+                        "ASR_REQUIRE_SECRET_MEMORY=1 and secret memory is unavailable: {error}"
+                    );
+                    #[cfg(target_os = "linux")]
+                    crate::to_log("SKIPPED, in whole or in part: secret memory unavailable here");
+                }
             }
         }
         kinds

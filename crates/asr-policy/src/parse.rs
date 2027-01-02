@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! Strict parsing and semantic validation of schema v1.
 
 use std::collections::BTreeSet;

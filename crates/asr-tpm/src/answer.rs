@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! What the TPM answers, read as bytes from outside: a chip, or whoever sits on the wire to it.
 //!
 //! Nothing here believes an answer. The session's HMAC does that, in `tpm`, for the answers that
@@ -171,7 +173,7 @@ pub const HANDLES: u32 = 1;
 pub const PROPERTIES: u32 = 6;
 
 /// `TPM2_GetCapability`'s parameters: whether there are more than these, and the numbers. A handle is
-/// one number, and a property two, its name and its value. No code here asks for it but the test by hand
+/// one number, and a property two, its name and its value. The TPM's properties are for the test by hand alone
 /// (`examples/real_tpm.rs`).
 ///
 /// # Errors

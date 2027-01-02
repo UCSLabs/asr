@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 UCS Labs Limited
+# SPDX-License-Identifier: MIT
+
 # Makes the installed files of two Releases of a product called `demo`, signed by OpenSSL through
 # the release tooling itself (release-manifest.py of github.com/UCSLabs/release-verify), not by ASR. The tests check that ASR
 # accepts what that tooling writes. `gen1` is under a first root, `gen2` under the root that took

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! Replays every committed seed and every crash input through the check of its target.
 //!
 //! `corpus/<target>/` holds the seeds that CI also feeds to the fuzzer. `artifacts/<target>/`

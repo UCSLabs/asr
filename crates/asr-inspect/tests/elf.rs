@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! ELF behaviour on synthetic images built here, plus robustness against damaged ones.
 
 use asr_core::ErrorKind;
@@ -10,6 +12,7 @@ const PT_DYNAMIC: u32 = 2;
 const PT_INTERP: u32 = 3;
 const PT_NOTE: u32 = 4;
 const PT_PHDR: u32 = 6;
+const PT_TLS: u32 = 7;
 const PT_GNU_STACK: u32 = 0x6474_e551;
 const PT_GNU_RELRO: u32 = 0x6474_e552;
 const PT_GNU_PROPERTY: u32 = 0x6474_e553;
@@ -20,6 +23,7 @@ const ET_EXEC: u16 = 2;
 const ET_DYN: u16 = 3;
 const EM_X86_64: u16 = 62;
 const EM_386: u16 = 3;
+const DT_NEEDED: i64 = 1;
 const DT_TEXTREL: i64 = 22;
 const DF_TEXTREL: u64 = 4;
 const EM_AARCH64: u16 = 183;
@@ -68,6 +72,9 @@ struct Spec {
     interp: bool,
     /// The interpreter's path; `None` for glibc's loader of the machine.
     interp_path: Option<&'static str>,
+    /// With an interpreter and a dynamic section: a `DT_NEEDED`, as every program that is linked with a
+    /// shared C library has (the builder adds it in front of `dynamic`'s).
+    needed: bool,
     /// Flags of the `PT_GNU_STACK` header, if there is one.
     stack: Option<u32>,
     relro: bool,
@@ -103,6 +110,7 @@ impl Spec {
             machine: EM_X86_64,
             interp: true,
             interp_path: None,
+            needed: true,
             stack: Some(PF_R | PF_W),
             relro: true,
             got: true,
@@ -308,7 +316,9 @@ fn build(spec: &Spec) -> Result<Vec<u8>, String> {
             payload.push(0);
         }
         let off = at(&payload)?;
-        let entries: Vec<(i64, u64)> = got_entries.iter().chain(entries).copied().collect();
+        let needed = (spec.interp && spec.needed).then_some((DT_NEEDED, 1));
+        let added = needed.iter().chain(&got_entries);
+        let entries: Vec<(i64, u64)> = added.chain(entries).copied().collect();
         for (tag, value) in &entries {
             e.word(
                 &mut payload,
@@ -1258,7 +1268,7 @@ fn seed_dir() -> std::path::PathBuf {
 
 /// Regenerates the committed fuzz seeds for the `artefact_inspect` target from the synthetic
 /// image builders. Run it with
-/// `cargo test -p asr-inspect --test elf -- --ignored write_fuzz_seeds`, and commit the files.
+/// `cargo test -p ucslabs-asr-inspect --test elf -- --ignored write_fuzz_seeds`, and commit the files.
 #[test]
 #[ignore = "writes files into fuzz/corpus/artefact_inspect; run on purpose to regenerate"]
 fn write_fuzz_seeds() -> TestResult {
@@ -1653,12 +1663,9 @@ fn load_whose_file_bytes_outrun_its_memory_is_refused() -> TestResult {
     );
     not_present(&bytes, &[Property::FullRelro, Property::NoRpath])?;
 
-    // B's memory raised to its file size reaches P, so the decoy is refused there too.
+    // B's memory raised to its file size reaches P, over A's pages.
     patch(&mut bytes, b + PH_MEMSZ, &b_filesz.to_le_bytes())?;
-    let err = inspect(&bytes).err().ok_or("decoy under B accepted")?;
-    assert_eq!(err.kind(), ErrorKind::InvalidArgument, "{err}");
-    assert!(err.to_string().contains("dynamic segment"), "{err}");
-    Ok(())
+    refused(&bytes, ErrorKind::InvalidArgument, SHARED_PAGE)
 }
 
 #[test]
@@ -2148,7 +2155,10 @@ fn many_note_headers_over_many_load_headers_hit_the_work_limit() -> TestResult {
     // `PT_LOAD`: without a charge for that, the work is the product of the two counts.
     let empty = [0, 0x80_0000, 0x80_0000, 0, 0, 8];
     let extra = [
-        raw_phdr(PT_LOAD, PF_R, empty).repeat(1000),
+        (0..1000)
+            .map(|i| 0x80_0000 + 0x1000 * i)
+            .flat_map(|at| raw_phdr(PT_LOAD, PF_R, [0, at, at, 0, 0x1000, 0x1000]))
+            .collect(),
         raw_phdr(PT_NOTE, PF_R, empty).repeat(1000),
     ]
     .concat();
@@ -2566,6 +2576,43 @@ fn abi_tag(os: u32) -> Vec<u8> {
     note
 }
 
+const SHARED_PAGE: &str = "share a page or are not in order";
+
+/// The image with this `PT_LOAD` before its own, and no `PT_GNU_STACK`, whose place the last one takes.
+fn with_first_load(mut bytes: Vec<u8>, load: &[u8]) -> Result<Vec<u8>, String> {
+    let mut places = phdrs_of(&bytes, PT_LOAD)?;
+    places.push(find_phdr(&bytes, PT_GNU_STACK)?);
+    assert!(places.is_sorted());
+    let mut next = load.to_vec();
+    for at in places {
+        let own = bytes.get(at..at + PH_SIZE).ok_or("short")?.to_vec();
+        patch(&mut bytes, at, &next)?;
+        next = own;
+    }
+    Ok(bytes)
+}
+
+/// The image, its program headers included, a page further on in the file and in memory. So a first
+/// segment for the page below it agrees with it about where file offset 0 is.
+fn a_page_further_on(mut bytes: Vec<u8>) -> Result<Vec<u8>, String> {
+    const PAGE: u64 = 0x1000;
+    for at in phdrs(&bytes)? {
+        if u32_at(&bytes, at)? != PT_GNU_STACK {
+            for field in [PH_OFFSET, PH_VADDR] {
+                let to = u64_at(&bytes, at + field)? + PAGE;
+                patch(&mut bytes, at + field, &to.to_le_bytes())?;
+            }
+        }
+    }
+    let table = u64_at(&bytes, E_PHOFF)? + PAGE;
+    patch(&mut bytes, E_PHOFF, &table.to_le_bytes())?;
+    // The header stays at the start of the file.
+    let mut moved = bytes.clone();
+    moved.resize(to_usize(PAGE)?, 0);
+    moved.extend_from_slice(&bytes);
+    Ok(moved)
+}
+
 /// The image is refused with this kind, and the message holds `text`.
 fn refused(bytes: &[u8], kind: ErrorKind, text: &str) -> TestResult {
     let err = inspect(bytes).err().ok_or("accepted")?;
@@ -2642,23 +2689,22 @@ fn program_headers_not_mapped_at_their_address_are_refused() -> TestResult {
     }
     refused(&bytes, ErrorKind::InvalidArgument, TEXT)?;
 
-    // A later segment maps other bytes over the page the table is on.
+    // A later segment maps other bytes over the page the table is on: a page of 64 KiB, which an
+    // aarch64 kernel may have, and not one of 4 KiB.
     let mut bytes = base.clone();
     patch(&mut bytes, second + PH_OFFSET, &0x1_0000_u64.to_le_bytes())?;
-    patch(&mut bytes, second + PH_VADDR, &0_u64.to_le_bytes())?;
+    patch(&mut bytes, second + PH_VADDR, &0x2000_u64.to_le_bytes())?;
+    patch(&mut bytes, 18, &EM_AARCH64.to_le_bytes())?;
     refused(&bytes, ErrorKind::InvalidArgument, TEXT)?;
 
     // Kernels before 5.18 count from the first segment, wherever it says file offset 0 is; later ones
-    // use the segment that holds the table. Here the two differ: an empty first segment moves the
-    // earlier kernels' answer by a page.
-    let empty = raw_phdr(PT_LOAD, PF_R, [0, 0, 0, 0, 0, 0x1000]);
-    let stack = find_phdr(&base, PT_GNU_STACK)?;
-    let own = base.get(first..first + PH_SIZE).ok_or("short")?.to_vec();
-    let mut bytes = base.clone();
-    patch(&mut bytes, first, &empty)?;
-    patch(&mut bytes, stack, &own)?;
+    // use the segment that holds the table. Here the two differ: a first segment with no file bytes moves
+    // the earlier kernels' answer by a page.
+    let zeros = raw_phdr(PT_LOAD, PF_R, [0, 0, 0, 0, 0x1000, 0x1000]);
+    let mut bytes = with_first_load(a_page_further_on(base.clone())?, &zeros)?;
+    let first = *phdrs_of(&bytes, PT_LOAD)?.first().ok_or("no load")?;
     assert!(inspect(&bytes).is_ok(), "both kernels agree");
-    patch(&mut bytes, first + PH_VADDR, &0x1000_u64.to_le_bytes())?;
+    patch(&mut bytes, first + PH_OFFSET, &0x1000_u64.to_le_bytes())?;
     refused(&bytes, ErrorKind::InvalidArgument, TEXT)?;
 
     // The table sits past every segment's file bytes.
@@ -2782,22 +2828,254 @@ fn first_segment_without_file_bytes_is_not_pie() -> TestResult {
         let first = find_phdr(&base, PT_LOAD)?;
         let last = find_phdr(&base, PT_GNU_STACK)?;
         assert!(first < last);
-        let own = base.get(first..first + PH_SIZE).ok_or("short")?.to_vec();
-        // Empty, and zero-filled memory only, away from the other segments.
-        for memsz in [0, 0x1000] {
-            let empty = raw_phdr(PT_LOAD, PF_R, [AWAY, AWAY, AWAY, 0, memsz, 0x1000]);
-            for (at_first, at_last, want) in [
-                (&empty, &own, Finding::Absent),
-                (&own, &empty, Finding::Present),
+        let pie = |bytes: &[u8]| -> Result<Finding, String> {
+            Ok(inspect(bytes)
+                .map_err(|e| e.to_string())?
+                .finding(Property::Pie))
+        };
+        let zeros = raw_phdr(PT_LOAD, PF_R, [0, 0, 0, 0, 0x1000, 0x1000]);
+        let bytes = with_first_load(a_page_further_on(base.clone())?, &zeros)?;
+        assert_eq!(pie(&bytes)?, Finding::Absent);
+        // Last, and away from the others.
+        let zeros = raw_phdr(PT_LOAD, PF_R, [AWAY, AWAY, AWAY, 0, 0x1000, 0x1000]);
+        let mut bytes = base.clone();
+        patch(&mut bytes, last, &zeros)?;
+        assert_eq!(pie(&bytes)?, Finding::Present);
+    }
+    Ok(())
+}
+
+/// GHSA-3chx-86x2-7cjq.
+#[test]
+fn a_loadable_segment_without_memory_is_refused() -> TestResult {
+    // musl takes the image's lowest address from it, and maps the file from its offset there. The kernel and
+    // glibc map nothing for it.
+    const AWAY: u64 = 0x80_0000;
+    let base = build(&Spec::hardened())?;
+    let last = find_phdr(&base, PT_GNU_STACK)?;
+    for offset in [0, 0x1000] {
+        let first = raw_phdr(PT_LOAD, PF_R, [offset, 0, 0, 0, 0, 0x1000]);
+        refused(
+            &with_first_load(base.clone(), &first)?,
+            ErrorKind::InvalidArgument,
+            "no memory",
+        )?;
+    }
+    let mut bytes = base;
+    patch(
+        &mut bytes,
+        last,
+        &raw_phdr(PT_LOAD, PF_R, [AWAY, AWAY, AWAY, 0, 0, 0x1000]),
+    )?;
+    refused(&bytes, ErrorKind::InvalidArgument, "no memory")
+}
+
+/// A 32-bit loader adds the address and the size in 32 bits, and has another end than the one judged if the sum
+/// does not fit.
+#[test]
+fn a_segment_that_ends_outside_the_address_space_is_refused() -> TestResult {
+    const PAST: &str = "address space";
+    // ELF32: the address at 8 in the header, the size in memory at 20.
+    let base = build(&Spec::variant(true, false))?;
+    let last = *phdrs32(&base, PT_LOAD)?.last().ok_or("no load")?;
+    let start = u32_at(&base, last + 8)?;
+    let to_the_end = u32::MAX - start + 1;
+    for (memsz, good) in [
+        (to_the_end - 0x1000, true),
+        // Rounded up to a page, the end is 4 GiB, which 32 bits do not hold.
+        (to_the_end - 0xfff, false),
+        (to_the_end, false),
+        (to_the_end + 8, false),
+        (u32::MAX, false),
+    ] {
+        let mut bytes = base.clone();
+        patch(&mut bytes, last + 20, &memsz.to_le_bytes())?;
+        if good {
+            let report = inspect(&bytes).map_err(|e| e.to_string())?;
+            assert_eq!(report.finding(Property::FullRelro), Finding::Present);
+        } else {
+            refused(&bytes, ErrorKind::InvalidArgument, PAST)?;
+        }
+    }
+    // The same for 64 bits.
+    let base = build(&Spec::hardened())?;
+    let last = *phdrs_of(&base, PT_LOAD)?.last().ok_or("no load")?;
+    let to_the_end = u64::MAX - u64_at(&base, last + PH_VADDR)? + 1;
+    for memsz in [to_the_end - 0xfff, to_the_end, to_the_end + 8] {
+        let mut bytes = base.clone();
+        patch(&mut bytes, last + PH_MEMSZ, &memsz.to_le_bytes())?;
+        refused(&bytes, ErrorKind::InvalidArgument, PAST)?;
+    }
+    Ok(())
+}
+
+/// Where the program headers of this type are in a little-endian ELF32 image: the table's offset is at 28, the
+/// number of headers at 44, and each has 32 bytes.
+fn phdrs32(bytes: &[u8], ptype: u32) -> Result<Vec<usize>, String> {
+    let table = to_usize(u64::from(u32_at(bytes, 28)?))?;
+    let count = to_usize(u64::from(u32_at(bytes, 44)? & 0xffff))?;
+    let mut found = Vec::new();
+    for at in (0..count).map(|i| table + 32 * i) {
+        if u32_at(bytes, at)? == ptype {
+            found.push(at);
+        }
+    }
+    Ok(found)
+}
+
+/// The image with every address in its program headers this much further on, but for `PT_GNU_STACK`'s.
+fn moved_up(mut bytes: Vec<u8>, class32: bool, by: u32) -> Result<Vec<u8>, String> {
+    if !class32 {
+        for at in phdrs(&bytes)? {
+            if u32_at(&bytes, at)? != PT_GNU_STACK {
+                let to = u64_at(&bytes, at + PH_VADDR)? + u64::from(by);
+                patch(&mut bytes, at + PH_VADDR, &to.to_le_bytes())?;
+            }
+        }
+        return Ok(bytes);
+    }
+    // ELF32: the table's offset at 28, the number of headers at 44, each 32 bytes, its address at 8.
+    let table = to_usize(u64::from(u32_at(&bytes, 28)?))?;
+    for i in 0..to_usize(u64::from(u32_at(&bytes, 44)? & 0xffff))? {
+        let at = table + 32 * i;
+        if u32_at(&bytes, at)? != PT_GNU_STACK {
+            let to = u32_at(&bytes, at + 8)? + by;
+            patch(&mut bytes, at + 8, &to.to_le_bytes())?;
+        }
+    }
+    Ok(bytes)
+}
+
+/// GHSA-gfx6-pxx8-cmc2.
+#[test]
+fn a_first_segment_above_the_lowest_page_is_not_pie() -> TestResult {
+    // A loader that is started on the program by name asks `mmap` for the address of its first segment,
+    // and gets it. Only a request for address 0 leaves the choice to the kernel.
+    for (name, spec) in known_machines().into_iter().filter(|(_, spec)| !spec.big) {
+        for interp in [true, false] {
+            let spec = Spec {
+                interp,
+                ..spec.clone()
+            };
+            let base = build(&spec)?;
+            for (by, want) in [
+                (0, Finding::Present),
+                (0x1000, Finding::Absent),
+                (0x1000_0000, Finding::Absent),
             ] {
-                let mut bytes = base.clone();
-                patch(&mut bytes, first, at_first)?;
-                patch(&mut bytes, last, at_last)?;
-                let r = inspect(&bytes).map_err(|e| e.to_string())?;
-                assert_eq!(r.finding(Property::Pie), want, "{memsz}");
+                let bytes = moved_up(base.clone(), spec.class32, by)?;
+                let r = inspect(&bytes).map_err(|e| format!("{name} {by:#x}: {e}"))?;
+                assert_eq!(r.finding(Property::Pie), want, "{name} {by:#x}");
             }
         }
     }
+    Ok(())
+}
+
+/// GHSA-9wh2-x2c7-jg5v.
+#[test]
+fn a_header_that_needs_the_load_address_before_phdr_is_refused() -> TestResult {
+    // glibc's loader adds the load address as it walks the table, and has it from `PT_PHDR` on.
+    let base = build(&Spec::hardened())?;
+    let all = phdrs(&base)?;
+    assert_eq!(Some(&find_phdr(&base, PT_PHDR)?), all.first());
+    // The header of type `from` moved to the front, as one of type `to`.
+    let first = |from: u32, to: u32| -> Result<Vec<u8>, String> {
+        let at = find_phdr(&base, from)?;
+        let mut next = base.get(at..at + PH_SIZE).ok_or("short")?.to_vec();
+        patch(&mut next, 0, &to.to_le_bytes())?;
+        let mut bytes = base.clone();
+        for &place in all.iter().filter(|&&place| place <= at) {
+            let own = base.get(place..place + PH_SIZE).ok_or("short")?;
+            patch(&mut bytes, place, &next)?;
+            next = own.to_vec();
+        }
+        Ok(bytes)
+    };
+    for (from, to) in [
+        (PT_DYNAMIC, PT_DYNAMIC),
+        (PT_INTERP, PT_INTERP),
+        (PT_LOAD, PT_LOAD),
+        (PT_GNU_STACK, PT_TLS),
+    ] {
+        let bytes = first(from, to)?;
+        refused(&bytes, ErrorKind::InvalidArgument, "PT_PHDR comes after")?;
+    }
+    // What the loader keeps without the load address may stand before it.
+    for kept in [PT_GNU_STACK, PT_GNU_RELRO] {
+        let bytes = first(kept, kept)?;
+        assert!(inspect(&bytes).is_ok(), "{kept:#x}");
+    }
+    Ok(())
+}
+
+/// GHSA-3chx-86x2-7cjq.
+#[test]
+fn segments_that_share_a_page_or_are_out_of_order_are_refused() -> TestResult {
+    // musl's loader maps the segment with the lowest address first and keeps it; the kernel and glibc go
+    // by the order of the table. A library, as musl's loader maps libraries only.
+    let spec = Spec {
+        interp: false,
+        ..Spec::hardened()
+    };
+    let mut base = build(&spec)?;
+    while !base.len().is_multiple_of(0x1000) {
+        base.push(0);
+    }
+    let other = usize_to_u64(base.len())?;
+    base.extend_from_slice(&[0; 0x1000]);
+    let loads = phdrs_of(&base, PT_LOAD)?;
+    let (first, second) = (
+        *loads.first().ok_or("no load")?,
+        *loads.get(1).ok_or("no load")?,
+    );
+    let last = find_phdr(&base, PT_GNU_STACK)?;
+    assert!(second < last);
+    let extra = |vaddr: u64, memsz: u64| {
+        raw_phdr(
+            PT_LOAD,
+            PF_R,
+            [other, vaddr, vaddr, memsz.min(0x1000), memsz, 0x1000],
+        )
+    };
+    let end = LOAD_SPACING + LOAD_MEMSZ;
+    for (vaddr, memsz, good) in [
+        // Other bytes for the lowest page, last in the table.
+        (0, 0x1000, false),
+        // The last page of the segment before, and the one after it.
+        (end - 0x1000, 0x1000, false),
+        (end, 0x1000, true),
+        // Between the two others: no page is shared, and the order is wrong.
+        (0x2_0000, 0x1000, false),
+    ] {
+        let mut bytes = base.clone();
+        patch(&mut bytes, last, &extra(vaddr, memsz))?;
+        if good {
+            assert!(inspect(&bytes).is_ok(), "{vaddr:#x}");
+        } else {
+            refused(&bytes, ErrorKind::InvalidArgument, SHARED_PAGE)?;
+        }
+    }
+    // The lowest segment after a higher one that it reaches over.
+    let mut bytes = base.clone();
+    let own = base.get(first..first + PH_SIZE).ok_or("short")?.to_vec();
+    let high = base.get(second..second + PH_SIZE).ok_or("short")?.to_vec();
+    patch(&mut bytes, first, &high)?;
+    patch(&mut bytes, second, &own)?;
+    patch(&mut bytes, second + PH_MEMSZ, &end.to_le_bytes())?;
+    refused(&bytes, ErrorKind::InvalidArgument, SHARED_PAGE)?;
+    // Two segments may share a page of the file, as most linkers leave it.
+    let dynamic = find_phdr(&base, PT_DYNAMIC)?;
+    let mut bytes = base;
+    patch(
+        &mut bytes,
+        second + PH_VADDR,
+        &(LOAD_SPACING + 0x10).to_le_bytes(),
+    )?;
+    patch(&mut bytes, second + PH_OFFSET, &0x10_u64.to_le_bytes())?;
+    patch(&mut bytes, second + PH_FILESZ, &0x100_u64.to_le_bytes())?;
+    patch(&mut bytes, dynamic, &0_u32.to_le_bytes())?;
+    assert!(inspect(&bytes).is_ok());
     Ok(())
 }
 
@@ -2945,6 +3223,61 @@ fn segment_not_mapped_from_its_own_offset_is_refused() -> TestResult {
 
 /// The flags of an ELF64 program header.
 const PH_FLAGS: usize = 4;
+
+/// GHSA-7jg4-mg76-mfxq. A program that names a known loader and needs no shared library is judged as a
+/// static one.
+#[test]
+fn a_loader_with_no_library_to_load_shows_nothing() -> TestResult {
+    let at_start = [
+        Property::Nx,
+        Property::FullRelro,
+        Property::CetShadowStack,
+        Property::IndirectBranchTracking,
+    ];
+    for path in ["/lib64/ld-linux-x86-64.so.2", "/lib/ld-musl-x86_64.so.1"] {
+        for etype in [ET_DYN, ET_EXEC] {
+            for (needed, want) in [(true, Finding::Present), (false, Finding::NotInspectable)] {
+                let mut spec = Spec::hardened();
+                spec.etype = etype;
+                spec.interp_path = Some(path);
+                spec.needed = needed;
+                let r = findings(&spec)?;
+                for property in at_start {
+                    assert_eq!(r.finding(property), want, "{property} {etype} {path}");
+                }
+                assert_eq!(r.finding(Property::WxSegmentsAbsent), Finding::Present);
+            }
+        }
+    }
+    // The loader reads no further than `DT_NULL`.
+    let mut spec = Spec::hardened();
+    spec.needed = false;
+    spec.dynamic = Some(vec![(DT_FLAGS, DF_BIND_NOW), (0, 0), (DT_NEEDED, 1)]);
+    let r = findings(&spec)?;
+    for property in at_start {
+        assert_eq!(r.finding(property), Finding::NotInspectable, "{property}");
+    }
+    // With no dynamic section there is no library either.
+    let mut spec = Spec::hardened();
+    spec.dynamic = None;
+    assert_eq!(
+        findings(&spec)?.finding(Property::Nx),
+        Finding::NotInspectable
+    );
+    // What the file itself lacks is still absent, and a library is judged as before.
+    let mut spec = Spec::hardened();
+    spec.needed = false;
+    spec.stack = Some(PF_R | PF_W | PF_X);
+    assert_eq!(findings(&spec)?.finding(Property::Nx), Finding::Absent);
+    let mut library = Spec::hardened();
+    library.interp = false;
+    library.dynamic = Some(vec![(DT_FLAGS, DF_BIND_NOW), (0, 0)]);
+    let r = findings(&library)?;
+    for property in at_start {
+        assert_eq!(r.finding(property), Finding::Present, "{property}");
+    }
+    Ok(())
+}
 
 #[test]
 fn what_no_known_loader_applies_is_not_inspectable() -> TestResult {

@@ -1,10 +1,16 @@
 [package]
-name = "asr-tpm"
+name = "ucslabs-asr-tpm"
 description = "ASR TPM: a root key sealed to the host's TPM 2.0 with symmetric keys only, and a counter that an old store cannot pass"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+repository.workspace = true
+keywords.workspace = true
+
+# The crate is used under its short name: `use asr_tpm::...`.
+[lib]
+name = "asr_tpm"
 
 [lints]
 workspace = true
@@ -22,6 +28,8 @@ asr-memory.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 asr-crypto = { workspace = true, features = ["key-wrap"] }
 zeroize.workspace = true
+# Two flags for opening the host's file and its lock (`folder.rs`).
+rustix = { workspace = true, features = ["fs"] }
 
 [dev-dependencies]
 asr-secrets.workspace = true

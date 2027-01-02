@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! The check of an SLH-DSA-SHA2-256s signature on an X.509 certificate or revocation list, made by
 //! a root (RFC 9909, `id-slh-dsa-sha2-256s`). Verify only. Compiled with the `slh-dsa` feature
 //! only.

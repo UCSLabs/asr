@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 UCS Labs Limited
+# SPDX-License-Identifier: MIT
 """Known answers for the TPM's KDFa with SHA-384, made with Python's hmac: python3 kdfa.py > kdfa.txt"""
 import hashlib
 import hmac

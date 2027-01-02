@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! The purpose a wrapped key is bound to, for both of ASR's wraps: under ML-KEM-1024 (`crate::kem`) and under a symmetric key (`crate::key_wrap`).
 
 use asr_core::{Error, ErrorKind, Result};

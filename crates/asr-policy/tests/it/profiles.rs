@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
+
 use asr_core::{
     Capability, CapabilityReport, CapabilityStatus, ErrorKind, TrustDomain, UnavailableReason,
 };

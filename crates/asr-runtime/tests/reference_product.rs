@@ -1,9 +1,13 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! The reference consumer: what a product does with ASR, from its signed profile to a sealed
 //! vault, using the profiles shipped in `profiles/`. The signing key is a throwaway generated here;
 //! a real deployment signs offline and supplies the anchor (INV-001, INV-021).
 
 use std::path::Path;
 use std::sync::Arc;
+#[cfg(target_os = "linux")]
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use asr_core::{
@@ -29,6 +33,16 @@ use asr_storage::{PolicyFloor, StoredVault};
 mod release;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+/// Write a line to the log, for a test that did not run or not all of it, with the test's name. Not
+/// `eprintln!`: the test harness keeps to itself what a passing test prints that way.
+#[cfg(target_os = "linux")]
+fn to_log(line: &str) {
+    use std::io::Write as _;
+    let test = std::thread::current();
+    let test = test.name().unwrap_or("a test");
+    let _written = writeln!(std::io::stderr().lock(), "{line} ({test})");
+}
 
 const HARDEN: HardenOptions = HardenOptions {
     suppress_core_dumps: true,
@@ -1062,7 +1076,7 @@ fn a_secret_memory_policy_gets_secret_memory_and_never_falls_back() -> TestResul
         Err(err)
             if !secret_memory_required() && err.capability() == Some(Capability::SecretMemory) =>
         {
-            println!("secret memory unavailable here ({err}); skipped");
+            to_log(&format!("SKIPPED: secret memory unavailable here ({err})"));
             return Ok(());
         }
         Err(err) => return Err(err.into()),
@@ -1084,6 +1098,18 @@ fn a_secret_memory_policy_gets_secret_memory_and_never_falls_back() -> TestResul
     Ok(())
 }
 
+/// A product names its folder in its source, for as long as it runs. A test's is new each time, so it is kept
+/// here: LeakSanitizer reports what nothing refers to any more.
+#[cfg(target_os = "linux")]
+fn kept(folder: String) -> &'static str {
+    static KEPT: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
+    let folder: &'static str = folder.leak();
+    KEPT.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(folder);
+    folder
+}
+
 /// Start the client as a program installed from a Release, whose files are in a folder of
 /// their own. `prepare` gets that folder and this program's contents.
 #[cfg(target_os = "linux")]
@@ -1097,9 +1123,8 @@ fn start_from_release(
         &std::fs::read(std::env::current_exe()?)?,
     )?;
     let options = StartOptions {
-        // A product names its folder in its source. A test's is new each time.
         release: Some(asr_runtime::Installed {
-            folder: folder.path("release")?.leak(),
+            folder: kept(folder.path("release")?),
             project: release::PROJECT,
             program: LISTED,
         }),
@@ -1263,7 +1288,7 @@ fn a_product_without_a_tpm_that_qualifies_starts_only_if_its_policy_allows() -> 
     let (started, memory) = try_start(&profile("example-client.toml")?)?;
     let started = started?;
     if started.capabilities().status(own).is_available() {
-        eprintln!("SKIPPED: this host has a TPM that qualifies and that this user may open");
+        to_log("SKIPPED: this host has a TPM that qualifies and that this user may open");
         return Ok(());
     }
     assert_ne!(

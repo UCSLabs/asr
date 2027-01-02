@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! A JWS Signing Input and a signature, as one input, against a JOSE key (`asr_crypto::jose`).
 
 use std::sync::LazyLock;

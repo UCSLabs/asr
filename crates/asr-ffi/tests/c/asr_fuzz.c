@@ -1,3 +1,6 @@
+/* SPDX-FileCopyrightText: 2026 UCS Labs Limited */
+/* SPDX-License-Identifier: MIT */
+
 /*
  * A libFuzzer harness for ASR's keyring and object parsers, driven through the C ABI and linked
  * to the static library. The Rust targets keyring_open and
@@ -7,8 +10,6 @@
  * The first byte of an input picks the parser: even for a keyring (asr_vault_open_keyring), odd
  * for an object (asr_vault_open_object, into an unlocked unstored vault). The rest is the input.
  * The setup reads FIXTURES (from run.sh) and makes a vault once, at start.
- *
- * SPDX-License-Identifier: MIT
  */
 #include "asr.h"
 

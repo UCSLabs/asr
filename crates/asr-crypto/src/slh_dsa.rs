@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! SLH-DSA-SHA2-256s (FIPS 205) signatures, for keys that are roots: keys with no expiry, or that
 //! sign or certify other keys. ASR's policy keys are roots, so policies
 //! are signed with this and nothing else. Compiled with the `slh-dsa` feature only.

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! ELF inspection. Program headers, the dynamic section and GNU property notes.
 
 use std::collections::BTreeMap;
@@ -16,6 +18,8 @@ struct Scan {
     /// The `PT_INTERP`, if there is one: whether it names a loader known to apply RELRO
     /// ([`known_loader`]).
     interp: Option<bool>,
+    /// The dynamic section names a shared library that the program needs (`DT_NEEDED`).
+    needs_library: bool,
     stack_exec: Option<bool>,
     /// Every `PT_GNU_RELRO` header: its address and size in memory.
     relro: Vec<(u64, u64)>,
@@ -140,6 +144,17 @@ struct Load {
     offset: u64,
     filesz: u64,
     writable: bool,
+}
+
+impl Load {
+    /// Every page of this segment lies below every page of `next`. By the smallest page ([`MIN_PAGE`]):
+    /// an image linked for 4 KiB pages is an ordinary one.
+    fn ends_before(&self, next: &Self) -> bool {
+        self.vaddr
+            .checked_add(self.memsz)
+            .and_then(|end| end.checked_next_multiple_of(MIN_PAGE))
+            .is_some_and(|end| end <= next.vaddr & !(MIN_PAGE - 1))
+    }
 }
 
 /// The image as the loader maps it: its `PT_LOAD` segments, in order, and the page size.
@@ -287,6 +302,24 @@ where
             "ELF loadable segment has more file bytes than memory",
         ));
     }
+    // The kernel and glibc map nothing for a segment with no memory. musl's `map_library` counts it among
+    // the others: where it has the lowest address, the whole image is mapped from its file offset first, and
+    // the page at that address holds other bytes than those judged here. No linker writes one.
+    if loads.iter().any(|load| load.memsz == 0) {
+        return Err(malformed("ELF loadable segment has no memory"));
+    }
+    // A loader adds the address and the size in words of its own, and rounds the end up to a page. An end that
+    // does not fit in one wraps, and the loader then maps or protects other pages than those judged here.
+    if loads.iter().any(|load| {
+        load.vaddr
+            .checked_add(load.memsz)
+            .and_then(|end| end.checked_next_multiple_of(page_size(arch)))
+            .is_none_or(|end| !is_64 && end > u64::from(u32::MAX))
+    }) {
+        return Err(malformed(
+            "ELF loadable segment does not end in the address space",
+        ));
+    }
     // Files are mapped in whole pages. Where the address and the file offset lie at different places
     // in a page, the kernel and glibc refuse the file, and musl rounds both down and maps other bytes
     // than the header names. The smallest page: an image linked for 4 KiB pages is an ordinary one.
@@ -296,6 +329,20 @@ where
     {
         return Err(malformed(
             "ELF loadable segment's address and file offset differ within a page",
+        ));
+    }
+    // The ELF specification asks for loadable segments in rising order of address, and linkers give each
+    // its own pages. Where two share a page, the loaders differ: the kernel and glibc map them in the
+    // order of the table, so the last one is what the page holds, and musl's `map_library` maps the one
+    // with the lowest address first, wherever it stands, and keeps it there. They also take the image's
+    // lowest address from different headers: glibc from the first, musl from the lowest. In rising order
+    // and with no shared page there is one answer, the one [`Layout`] gives.
+    if !loads
+        .windows(2)
+        .all(|pair| matches!(pair, [one, next] if one.ends_before(next)))
+    {
+        return Err(malformed(
+            "ELF loadable segments share a page or are not in order of address",
         ));
     }
     let layout = Layout {
@@ -317,6 +364,7 @@ where
 
     let mut scan = Scan {
         interp: None,
+        needs_library: false,
         stack_exec: None,
         relro: Vec::new(),
         wx_segment: false,
@@ -346,15 +394,27 @@ where
         }
     };
     let mut phdr_seen = false;
+    // A header was seen whose address the loader reads with the load address that `PT_PHDR` gives.
+    let mut base_used = false;
     // The kernel chooses a program's address when it maps the first `PT_LOAD`, and puts the others at
     // their distance from it. A first one with no file bytes maps nothing, and a program without an
     // interpreter then runs at the addresses in its headers. Not accepted with an interpreter either.
-    let mut free_address = layout.loads.first().is_some_and(|load| load.filesz != 0);
+    //
+    // A loader that is started on the program by name maps it itself. glibc's `_dl_map_segments` and
+    // musl's `map_library` ask `mmap` for the address of the first or the lowest `PT_LOAD`, rounded down
+    // to a page, and Linux gives the address that it is asked for if that is free. Only a request for 0
+    // leaves the choice to the kernel. By the smallest page: from 4 KiB up, some kernel is asked for
+    // another address than 0. The first is the lowest (above).
+    let mut free_address = layout
+        .loads
+        .first()
+        .is_some_and(|load| load.filesz != 0 && load.vaddr < MIN_PAGE);
     for ph in file.elf_program_headers() {
         let ptype = ph.p_type(endian);
         let pflags = ph.p_flags(endian).0;
         let executable = pflags & elf::PF_X.0 != 0;
         let writable = pflags & elf::PF_W.0 != 0;
+        base_used |= [elf::PT_LOAD, elf::PT_DYNAMIC, elf::PT_INTERP, elf::PT_TLS].contains(&ptype);
         if ptype == elf::PT_LOAD {
             // The kernel maps the memory past a segment's file bytes writable, whatever `PF_W` says,
             // and executable if the segment is. Counted even where that memory ends in the last file
@@ -368,6 +428,15 @@ where
             if phdr_seen || ph.p_vaddr(endian).into() != table {
                 return Err(malformed(
                     "ELF PT_PHDR is not the address of the program headers",
+                ));
+            }
+            // glibc's `rtld_setup_main_map` walks the table once and adds the load address as it goes: to
+            // what stands before `PT_PHDR` it adds 0, and reads that at another place than the one judged
+            // here. musl adds it after its walk. The ELF specification puts `PT_PHDR` before every
+            // loadable segment, and linkers write it first.
+            if base_used {
+                return Err(malformed(
+                    "ELF PT_PHDR comes after a header that the loader needs it for",
                 ));
             }
             phdr_seen = true;
@@ -411,6 +480,8 @@ where
                 if tag == elf::DT_NULL {
                     ended = true;
                     break;
+                } else if tag == elf::DT_NEEDED {
+                    scan.needs_library = true;
                 } else if tag == elf::DT_TEXTREL {
                     scan.textrel = true;
                 } else if tag == elf::DT_FLAGS {
@@ -472,8 +543,15 @@ where
     // for an interpreter not known here. So their files can show an absence, never a presence. The kernel
     // applies `pie` and `wx-segments-absent` from the file, before any code of the program runs. (On
     // aarch64 it applies BTI to a static program too. That reads the same on purpose: one rule for all.)
-    let is_static = scan.interp.is_none() && is_pie != Finding::NotApplicable;
-    let unknown_start = is_static || scan.interp == Some(false);
+    //
+    // A static program can name a loader, which starts it, and then its own start-up code decides again.
+    // One that needs no shared library has its C library inside, if it has any, so it counts as static.
+    // **That is no proof for the others:** a file can name a library that it does not use, and a program
+    // can undo at any time what the loader did. No rule on the file alone can see either.
+    let unknown_start = match scan.interp {
+        None => is_pie != Finding::NotApplicable,
+        Some(known) => !known || !scan.needs_library,
+    };
     let applied_at_start = |present: bool| {
         if present && unknown_start {
             Finding::NotInspectable

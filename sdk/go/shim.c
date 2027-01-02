@@ -1,4 +1,7 @@
-/* See shim.h. SPDX-License-Identifier: MIT */
+/* SPDX-FileCopyrightText: 2026 UCS Labs Limited */
+/* SPDX-License-Identifier: MIT */
+
+/* See shim.h. */
 #define _GNU_SOURCE
 #include "shim.h"
 

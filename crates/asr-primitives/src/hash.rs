@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! SHA-384.
 
 use sha2::{Digest, Sha384 as Sha384Impl};

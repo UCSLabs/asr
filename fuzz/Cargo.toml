@@ -16,23 +16,23 @@ cargo-fuzz = true
 # "(MIT OR Apache-2.0) AND NCSA", and this crate is outside the workspace, so cargo-deny never
 # sees it. It is never part of a release. Bump the version in a reviewed commit.
 libfuzzer-sys = "=0.4.13"
-asr-core = { path = "../crates/asr-core" }
+asr-core = { package = "ucslabs-asr-core", path = "../crates/asr-core" }
 # `slh-dsa`: the policy signature target's anchor is an SLH-DSA-SHA2-256s key.
 # `ml-kem`: the kem_unwrap target unwraps keys wrapped under ML-KEM-1024.
 # `x509`: the x509_verify target's certificate key.
 # `key-wrap`: the key_unwrap target opens keys sealed under a symmetric key.
-asr-crypto = { path = "../crates/asr-crypto", features = ["slh-dsa", "ml-kem", "x509", "key-wrap"] }
-asr-memory = { path = "../crates/asr-memory" }
-asr-policy = { path = "../crates/asr-policy" }
-asr-secrets = { path = "../crates/asr-secrets" }
-asr-inspect = { path = "../crates/asr-inspect" }
-asr-storage = { path = "../crates/asr-storage" }
-asr-seal = { path = "../crates/asr-seal" }
-asr-release = { path = "../crates/asr-release" }
-asr-tpm = { path = "../crates/asr-tpm" }
+asr-crypto = { package = "ucslabs-asr-crypto", path = "../crates/asr-crypto", features = ["slh-dsa", "ml-kem", "x509", "key-wrap"] }
+asr-memory = { package = "ucslabs-asr-memory", path = "../crates/asr-memory" }
+asr-policy = { package = "ucslabs-asr-policy", path = "../crates/asr-policy" }
+asr-secrets = { package = "ucslabs-asr-secrets", path = "../crates/asr-secrets" }
+asr-inspect = { package = "ucslabs-asr-inspect", path = "../crates/asr-inspect" }
+asr-storage = { package = "ucslabs-asr-storage", path = "../crates/asr-storage" }
+asr-seal = { package = "ucslabs-asr-seal", path = "../crates/asr-seal" }
+asr-release = { package = "ucslabs-asr-release", path = "../crates/asr-release" }
+asr-tpm = { package = "ucslabs-asr-tpm", path = "../crates/asr-tpm" }
 # Neither side of it: only what both read.
-asr-attest = { path = "../crates/asr-attest" }
-asr-vault-protocol = { path = "../crates/asr-vault-protocol" }
+asr-attest = { package = "ucslabs-asr-attest", path = "../crates/asr-attest" }
+asr-vault-protocol = { package = "ucslabs-asr-vault-protocol", path = "../crates/asr-vault-protocol" }
 
 # Every parser of outside input in ASR: policy files, detached policy signatures, encrypted
 # objects, stored keyrings, binaries under inspection, the inspector's requirements files, the

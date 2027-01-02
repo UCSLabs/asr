@@ -1,10 +1,18 @@
 [package]
-name = "asr-seal"
+name = "ucslabs-asr-seal"
 description = "ASR frame sealing: AES-256-GCM-SIV under one key for each direction of a channel and a counter as the nonce, with no signing code"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+repository.workspace = true
+keywords.workspace = true
+# Only the crates that do cryptography say so: a product's crypto inventory lists each one that does.
+categories = ["cryptography"]
+
+# The crate is used under its short name: `use asr_seal::...`.
+[lib]
+name = "asr_seal"
 
 [lints]
 workspace = true

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! ASR software cryptographic provider.
 //!
 //! Thin, typed wrappers over reviewed pure-Rust RustCrypto implementations. Nothing here

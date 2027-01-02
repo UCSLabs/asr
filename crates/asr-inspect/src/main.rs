@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! `asr-inspect`: report the hardening properties of built executables and shared libraries.
 //!
 //! ```text

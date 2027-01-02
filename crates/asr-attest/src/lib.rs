@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! A host of ours proves to a verifier of ours how it started, and only then can open its root key.
 //!
 //! 1. The host asks to start. The verifier sends a [`message::Question`] with a fresh nonce.

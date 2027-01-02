@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! Byte-flip tests for stored keyrings (the keyring counterpart of
 //! `inv_004_no_byte_of_an_object_can_change_unnoticed`), and the audit events of the passphrase
 //! paths.

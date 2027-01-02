@@ -1,5 +1,7 @@
-// asr.hpp: ASR for C++20, over the C ABI (asr.h). Header only.
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
 // SPDX-License-Identifier: MIT
+
+// asr.hpp: ASR for C++20, over the C ABI (asr.h). Header only.
 //
 // asr.h is the contract, and all of it holds here. What this header adds:
 //

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! What goes over the connection. All numbers are big-endian, and each message has one encoding.
 //!
 //! ```text

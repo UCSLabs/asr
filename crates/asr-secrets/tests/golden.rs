@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! Golden fixtures: committed keyrings and committed objects that today's code must still open,
 //! and the old ones it must keep refusing.
 //!
@@ -173,7 +175,7 @@ fn write_new(name: &str, bytes: &[u8]) -> TestResult {
 /// fixtures it would overwrite first (`git mv`), then update the names, versions and the refusal
 /// tests above.
 ///
-/// `cargo test -p asr-secrets --test golden -- --ignored regenerate_fixtures`
+/// `cargo test -p ucslabs-asr-secrets --test golden -- --ignored regenerate_fixtures`
 #[test]
 #[ignore = "writes new fixtures; only for a deliberate new format version"]
 fn regenerate_fixtures() -> TestResult {

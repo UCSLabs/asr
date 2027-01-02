@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! What a sealed root key may and may not be opened by, on a software TPM.
 //!
 //! They need `swtpm`. Without it they pass and say SKIPPED, unless `ASR_REQUIRE_SWTPM` is set, as in
@@ -18,14 +20,16 @@ use asr_crypto::kdf::Argon2idParams;
 use asr_crypto::key_wrap::WrapContext;
 use asr_memory::{BufferKind, LockRequirement, MemoryConfig, SensitiveMemory};
 use asr_secrets::{IntegrityResponse, SecretClass, VaultConfig};
-use asr_storage::StoredVault;
+use asr_storage::{RestoreAnchor, StoredVault};
 
 use crate::file::HostFile;
 use crate::object::{AUTH_LEN, Counter, Demand, Of, Sealed};
 use crate::tpm::{Authority, COUNTER_GONE, Command, Entity, SessionKind, handle_name};
 use crate::wire::{ALG_SHA384, Out};
-use crate::{Export, HostSeal, Retired, Tpm};
+use crate::{Expected, Export, HostSeal, Retired, Tpm};
 
+mod another_seal;
+mod hidden_update;
 mod put_back;
 
 const ROOT: [u8; 32] = [0x5a; 32];
@@ -38,6 +42,14 @@ struct Machine {
     _alone: MutexGuard<'static, ()>,
 }
 
+/// Write a line to the log, for a test that did not run or not all of it, with the test's name. Not
+/// `eprintln!`: the test harness keeps to itself what a passing test prints that way.
+fn to_log(line: &str) {
+    let test = std::thread::current();
+    let test = test.name().unwrap_or("a test");
+    let _written = writeln!(std::io::stderr().lock(), "{line} ({test})");
+}
+
 /// One machine at a time: a process that another test starts holds a copy of this one's file locks
 /// for a moment, between its `fork` and its `exec`.
 static ALONE: Mutex<()> = Mutex::new(());
@@ -46,7 +58,7 @@ impl Machine {
     /// `None` if there is no `swtpm`, which a run that needs one takes for a failure.
     fn new() -> Option<Self> {
         if !cfg!(debug_assertions) {
-            eprintln!("SKIPPED: a build without debug assertions refuses a software TPM");
+            to_log("SKIPPED: a build without debug assertions refuses a software TPM");
             return None;
         }
         if Process::new("swtpm").arg("--version").output().is_err() {
@@ -54,7 +66,7 @@ impl Machine {
                 std::env::var_os("ASR_REQUIRE_SWTPM").is_none(),
                 "ASR_REQUIRE_SWTPM is set and swtpm is not installed"
             );
-            eprintln!("SKIPPED: swtpm is not installed");
+            to_log("SKIPPED: swtpm is not installed");
             return None;
         }
         let tag = u64::from_be_bytes(asr_crypto::random::array().unwrap());
@@ -135,7 +147,15 @@ impl Machine {
     }
 
     fn open(&self) -> asr_core::Result<HostSeal> {
-        HostSeal::open(&self.halves(), self.tpm(), &memory())
+        HostSeal::open(&self.halves(), self.tpm(), &memory(), self.named())
+    }
+
+    /// The seal of the file that is there, as if the operator's notes had its index.
+    fn named(&self) -> Expected {
+        let file = std::fs::read(self.halves().join("host-half")).unwrap_or_default();
+        HostFile::parse(&file).map_or(Expected::Any, |read| {
+            Expected::Index(read.file.seal.0.index)
+        })
     }
 
     fn open_store(&self) -> asr_core::Result<StoredVault> {
@@ -144,7 +164,15 @@ impl Machine {
     }
 
     fn finish(&self) -> asr_core::Result<HostSeal> {
-        HostSeal::finish_update(&self.halves(), self.tpm(), &memory())
+        self.finish_with(self.tpm())
+    }
+
+    fn finish_with(&self, tpm: Tpm) -> asr_core::Result<HostSeal> {
+        let index = match self.named() {
+            Expected::Index(index) => index,
+            Expected::Any => 0,
+        };
+        HostSeal::finish_update(&self.halves(), tpm, &memory(), index)
     }
 
     /// The TPM's own memory and the host's files, to go back to with [`Self::go_back`].
@@ -284,6 +312,11 @@ struct Does {
     says_after: u32,
     /// Keep what is in this file at each such command, the last time over the one before.
     look: Option<(Command, PathBuf, Vec<u8>)>,
+    /// After so many more commands, put a folder in the place of the host's file in this folder, and keep the
+    /// file beside it: nothing is stored from then on.
+    block: Option<(u32, PathBuf)>,
+    /// Count the commands.
+    count: Option<u32>,
 }
 
 /// The power goes at a command.
@@ -331,6 +364,18 @@ impl Write for Wire {
             && command.code() == self.current
         {
             *kept = std::fs::read(path)?;
+        }
+        if let Some(count) = &mut does.count {
+            *count += 1;
+        }
+        if let Some((after, _)) = &mut does.block
+            && *after > 0
+        {
+            *after -= 1;
+        } else if let Some((_, folder)) = does.block.take() {
+            let file = folder.join("host-half");
+            std::fs::rename(&file, folder.join("aside"))?;
+            std::fs::create_dir(&file)?;
         }
         if let Some(stop) = &mut does.stop
             && stop.of.is_none_or(|c| c.code() == self.current)
@@ -693,7 +738,7 @@ fn the_wire_shows_no_key_for_quotes() {
     };
     HostSeal::create(&machine.halves(), machine.tpm(), &memory()).unwrap();
     let (tpm, does) = wired(&machine, Does::default());
-    let host = HostSeal::open(&machine.halves(), tpm, &memory()).unwrap();
+    let host = HostSeal::open(&machine.halves(), tpm, &memory(), machine.named()).unwrap();
     let key: [u8; 48] = std::array::from_fn(|n| 0x31 ^ n as u8);
     let stored = host.enrol(&key).unwrap();
     host.quote(&stored, &[7], &[4; 48]).unwrap();
@@ -735,7 +780,7 @@ fn a_key_for_quotes_signs_only_what_the_tpm_says_and_stays_in_it() {
     let seal = HostFile::parse(&seal).unwrap().file.sealed;
     let seal = Out::new().sized(&seal.private).sized(&seal.public);
     let (tpm, does) = wired(&machine, Does::default());
-    let host = HostSeal::open(&machine.halves(), tpm, &memory()).unwrap();
+    let host = HostSeal::open(&machine.halves(), tpm, &memory(), machine.named()).unwrap();
     does.lock().unwrap().seen.clear();
     let refused = host.quote(seal.bytes(), &[7], &data);
     assert_eq!(kind(refused), Some(ErrorKind::InvalidArgument));
@@ -930,7 +975,7 @@ fn a_dead_tpm_is_a_restore_from_the_export_and_the_backup() {
         sink(),
         &recovery,
         b"a new passphrase",
-        Some(Arc::new(host)),
+        RestoreAnchor::New(Arc::new(host)),
     )
     .unwrap();
     store.unlock(b"a new passphrase").unwrap();
@@ -1036,7 +1081,7 @@ fn a_planned_update_leaves_the_store_alone() {
         // The product does not start on it.
         assert_eq!(kind(machine.open()), Some(ErrorKind::InvalidState));
         // Secure Boot must be on.
-        let off = HostSeal::finish_update(&machine.halves(), machine.tpm_with(false), &memory());
+        let off = machine.finish_with(machine.tpm_with(false));
         assert_eq!(kind(off), Some(ErrorKind::PolicyViolation));
         let host = machine.finish().unwrap();
         assert!(!host.update_prepared());
@@ -1065,21 +1110,27 @@ fn a_stop_at_any_point_of_an_update_is_finished_afterwards() {
     };
 
     let set_up = machine.remember();
+    let mut stored_only = 0;
     let commands = stop_at_each(|stop| {
         machine.go_back(&set_up, OLD);
         let (tpm, does) = wired(&machine, Does::default());
-        let host = HostSeal::open(&machine.halves(), tpm, &memory()).unwrap();
+        let host = HostSeal::open(&machine.halves(), tpm, &memory(), machine.named()).unwrap();
         does.lock().unwrap().stop = Some(stop);
         let prepared = host.prepare_update().is_ok();
         drop(host);
         machine.start(OLD);
-        if prepared {
+        // Stored, and stopped before the earlier files ended: the host does not open then either.
+        let stored = kind(machine.open()) == Some(ErrorKind::InvalidState);
+        assert!(stored || !prepared);
+        stored_only += u32::from(stored && !prepared);
+        if stored {
             opens(machine.finish().unwrap());
         }
         opens(machine.open().unwrap());
         prepared
     });
     assert!(commands > 10, "{commands}");
+    assert!(stored_only > 0);
 
     machine.go_back(&set_up, OLD);
     machine.open().unwrap().prepare_update().unwrap();
@@ -1090,7 +1141,7 @@ fn a_stop_at_any_point_of_an_update_is_finished_afterwards() {
         machine.go_back(&prepared, NEW);
         let (tpm, does) = wired(&machine, Does::default());
         does.lock().unwrap().stop = Some(stop);
-        let finished = HostSeal::finish_update(&machine.halves(), tpm, &memory()).is_ok();
+        let finished = machine.finish_with(tpm).is_ok();
         machine.start(NEW);
         if !finished {
             stopped_with_new += u32::from(copy(&machine.halves()) != prepared_files);
@@ -1098,7 +1149,7 @@ fn a_stop_at_any_point_of_an_update_is_finished_afterwards() {
             assert_eq!(kind(machine.open()), Some(ErrorKind::InvalidState));
             let (tpm, does) = wired(&machine, Does::default());
             does.lock().unwrap().stop = Some(stop);
-            let _ = HostSeal::finish_update(&machine.halves(), tpm, &memory());
+            let _ = machine.finish_with(tpm);
             machine.start(NEW);
             if kind(machine.open()) == Some(ErrorKind::InvalidState) {
                 opens(machine.finish().unwrap());
@@ -1134,7 +1185,7 @@ fn a_seal_of_a_stopped_update_does_not_open_later() {
         machine.start(keys);
         let (tpm, does) = wired(&machine, Does::default());
         does.lock().unwrap().stop = Some(BEFORE_THE_SEAL_ENDS);
-        assert!(HostSeal::finish_update(&machine.halves(), tpm, &memory()).is_err());
+        assert!(machine.finish_with(tpm).is_err());
         left.push((
             keys,
             std::fs::read(machine.halves().join("host-half")).unwrap(),
@@ -1166,7 +1217,7 @@ fn an_update_that_stops_again_and_again_can_still_be_finished() {
         machine.start(NEW);
         let (tpm, does) = wired(&machine, Does::default());
         does.lock().unwrap().stop = Some(BEFORE_THE_SEAL_ENDS);
-        let stopped = HostSeal::finish_update(&machine.halves(), tpm, &memory());
+        let stopped = machine.finish_with(tpm);
         assert_eq!(kind(stopped), Some(ErrorKind::Platform));
     }
     machine.start(NEW);
@@ -1244,7 +1295,7 @@ fn a_host_that_is_made_anew_ends_its_old_seal_first() {
     machine.start(NEW);
     let (tpm, does) = wired(&machine, Does::default());
     does.lock().unwrap().stop = Some(BEFORE_THE_SEAL_ENDS);
-    assert!(HostSeal::finish_update(&machine.halves(), tpm, &memory()).is_err());
+    assert!(machine.finish_with(tpm).is_err());
     let stopped = std::fs::read(machine.halves().join("host-half")).unwrap();
     machine.start(NEW);
     let _retired = retire(&machine, machine.tpm(), Export::Checked).unwrap();
@@ -1337,7 +1388,7 @@ fn a_program_that_starts_meanwhile_or_a_slow_memory_is_no_refusal() {
             ..Does::default()
         };
         let (tpm, _) = wired(&machine, does);
-        HostSeal::open(&machine.halves(), tpm, &memory())
+        HostSeal::open(&machine.halves(), tpm, &memory(), machine.named())
     };
     let host = open(3, 2).unwrap();
     let number = host.number().unwrap();
@@ -1410,7 +1461,7 @@ fn a_tpm_that_measured_nothing_or_has_no_sha384_does_not_qualify() {
         .arg(&state)
         .output();
     if !made.is_ok_and(|out| out.status.success()) {
-        eprintln!("SKIPPED in part: swtpm_setup is not installed or failed");
+        to_log("SKIPPED in part: swtpm_setup is not installed or failed");
         return;
     }
     machine.start(b"goes into no bank of SHA-384");
@@ -1444,7 +1495,7 @@ fn a_tpm_that_cannot_do_it_now_is_not_another_tpm() {
         return;
     };
     drop(HostSeal::create(&machine.halves(), machine.tpm(), &memory()).unwrap());
-    let open = |tpm| HostSeal::open(&machine.halves(), tpm, &memory());
+    let open = |tpm| HostSeal::open(&machine.halves(), tpm, &memory(), machine.named());
     let index = seal_index(&machine);
     let retire = |tpm| retire(&machine, tpm, index);
     // Memory for objects, memory for sessions, retry, locked out.
@@ -1696,7 +1747,7 @@ fn retire_leaves_the_counter_of_another_host_alone() {
     let retired = retire(&machine, machine.tpm(), seal_index(&machine));
     // Nor does it send a person to remove it.
     assert_eq!(retired.unwrap().counters_left, []);
-    let other = HostSeal::open(&other, machine.tpm(), &memory()).unwrap();
+    let other = HostSeal::open(&other, machine.tpm(), &memory(), Expected::Any).unwrap();
     assert_eq!(other.number().unwrap(), number);
 }
 

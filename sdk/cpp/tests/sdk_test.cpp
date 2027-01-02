@@ -1,6 +1,8 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
+
 // The test program of asr.hpp. tests/c/run.sh builds and runs it, under AddressSanitizer and
 // UndefinedBehaviorSanitizer with leak checking.
-// SPDX-License-Identifier: MIT
 //
 // Usage: sdk_test POLICY SIGNATURE ANCHOR WORKDIR   (as asr_test.c)
 #include "asr.hpp"

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! Strict binary encoding for the storage records: big-endian integers, one-byte length prefixes
 //! for identifiers, checked reads that never index out of bounds, and no trailing data.
 

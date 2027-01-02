@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! The counter store: what a vault writes, when, and what it does when a write fails.
 
 use std::collections::BTreeMap;

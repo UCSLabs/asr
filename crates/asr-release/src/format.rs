@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! The text files of a signed Release that stay on a host, read strictly.
 //!
 //! All but `BINARIES-<project>` and `release-root.txt` are written by

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! SHA-384 (from `asr-primitives`) and HMAC-SHA-384.
 
 use asr_core::{Error, ErrorKind, Result};

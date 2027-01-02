@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
+
 use crate::common::{BASE, TestResult, base_with, dev, mutate};
 use asr_core::{Capability, ErrorKind};
 use asr_policy::{MemoryLockPolicy, Policy, PolicyMode, ProtectionProfile, ResponseAction};

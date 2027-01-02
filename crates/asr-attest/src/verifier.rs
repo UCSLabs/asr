@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! The verifier's side: the hosts that it knows, what is good for each, and the check.
 //!
 //! It holds no root key, and a host's part opens nothing without that host's TPM and disk. Keeping the

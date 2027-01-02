@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! From the root's public key to the digest of a program, over bytes the caller has read.
 //!
 //! root key → certificate of the Release signing key → manifest → list of programs. Each step is

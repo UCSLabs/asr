@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! ASR start-up for a product, in the order the runtime requires:
 //!
 //! 0. Check that the product's [`PolicyFloor`] is for this product and policy
@@ -214,17 +216,28 @@ fn check_release(
     events.record(&event);
 }
 
-/// Record that `debugger-protection` rests on a pause, not on a wait: the report alone does not show it.
+/// Record that `debugger-protection` rests on a pause, not on a wait, as the report alone does not show it;
+/// or that the capability was refused without such a wait, though the policy does not require it.
 /// `waited` is what [`asr_memory::process::waited_for_attaches_under_way`] gave.
-fn record_attach_wait(report: &CapabilityReport, waited: Option<bool>, events: &dyn EventSink) {
+fn record_attach_wait(
+    policy: &Policy,
+    report: &CapabilityReport,
+    waited: Option<bool>,
+    events: &dyn EventSink,
+) {
     let own = Capability::DebuggerProtection;
-    if waited == Some(false) && report.status(own).is_available() {
+    if waited != Some(false) {
+        return;
+    }
+    if report.status(own).is_available() {
         let mut event = SecurityEvent::new(
             EventKind::AttachWaitUnavailable,
             "this host gives no way to wait for a debugger that is attaching",
         );
         event.capability = Some(own);
         events.record(&event);
+    } else {
+        record_asked(policy, report, own, events);
     }
 }
 
@@ -300,8 +313,9 @@ fn raise_floor(policy: &VerifiedPolicy, floor: &PolicyFloor) -> Result<()> {
 /// error kind; a floor that refuses the policy before acceptance is a refusal), then
 /// [`EventKind::CapabilityUnavailable`] for each required capability (the policy's, and software
 /// crypto) this host does not provide. Before those, [`EventKind::AttachWaitUnavailable`] if
-/// `debugger-protection` is available but ASR could only pause for a debugger that was attaching. With
-/// `options.release`, two more: the same kind of event if
+/// `debugger-protection` is available but ASR could only pause for a debugger that was attaching, or
+/// [`EventKind::CapabilityUnavailable`] if it was refused without a wait for one and the policy does not
+/// require it. With `options.release`, two more: the same kind of event if
 /// the release check failed and the policy does not require it, and
 /// [`EventKind::ReleaseCertificateOutOfDate`]. With `options.vault`, the same kind of event if the
 /// vault did not answer and the policy does not require it, and with `options.tpm` for a TPM that did
@@ -350,7 +364,8 @@ pub fn start(
         EventKind::PolicyAccepted,
         "policy accepted",
     ));
-    record_attach_wait(&report, waited_for_attaches_under_way(), events);
+    let waited = waited_for_attaches_under_way().filter(|_| options.harden.protect_from_debuggers);
+    record_attach_wait(policy.policy(), &report, waited, events);
     let stopped = |e: Error| {
         refuse(events, EventKind::OperationRefused, &e, "start refused");
         e
@@ -533,12 +548,13 @@ mod tests {
     }
 
     /// A host that gives no way to wait is told of, and only then: not when ASR waited or was not asked,
-    /// nor when the capability is refused, which has an event of its own.
+    /// nor when the capability is refused, which has another event, recorded once.
     #[test]
     fn a_pause_in_place_of_a_wait_is_recorded() {
-        let kinds = |report: &CapabilityReport, waited| {
+        let optional = policy("P0");
+        let kinds_for = |policy: &Policy, report: &CapabilityReport, waited| {
             let sink = MemorySink::new(4);
-            record_attach_wait(report, waited, &sink);
+            record_attach_wait(policy, report, waited, &sink);
             let events = sink.events();
             assert!(
                 events
@@ -547,6 +563,7 @@ mod tests {
             );
             events.iter().map(|e| e.kind).collect::<Vec<_>>()
         };
+        let kinds = |report: &CapabilityReport, waited| kinds_for(&optional, report, waited);
         let available = everything_available();
         assert_eq!(
             kinds(&available, Some(false)),
@@ -554,7 +571,19 @@ mod tests {
         );
         assert_eq!(kinds(&available, Some(true)), []);
         assert_eq!(kinds(&available, None), []);
-        assert_eq!(kinds(&CapabilityReport::baseline(), Some(false)), []);
+        // Refused, as the wait failed. Nothing else says so unless the policy requires the capability.
+        let refused = CapabilityReport::baseline();
+        assert_eq!(
+            kinds(&refused, Some(false)),
+            [EventKind::CapabilityUnavailable]
+        );
+        let text = PROFILE.replace(
+            "require-capabilities = [",
+            "require-capabilities = [\"debugger-protection\", ",
+        );
+        let required = Policy::parse(text.as_bytes()).unwrap();
+        assert_eq!(kinds_for(&required, &refused, Some(false)), []);
+        assert_eq!(kinds(&refused, None), []);
     }
 
     #[test]

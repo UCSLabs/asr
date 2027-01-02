@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! A wrapped key and its associated data, as one input, against one ML-KEM-1024 key
 //! (`asr_crypto::kem`); and the same bytes as an encapsulation key.
 

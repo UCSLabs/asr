@@ -1,7 +1,9 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
+
 // What a function that ASR called destroys is closed, whoever made the call: this program's copy of asr.hpp, that
 // of a library of its own, both built with hidden visibility, or asr.h itself. crates/asr-ffi/tests/c/run.sh
 // builds and runs it as sdk_test, and once more as modules_test_dlopen, whose library is a plug-in.
-// SPDX-License-Identifier: MIT
 //
 // Usage: modules_test POLICY SIGNATURE ANCHOR WORKDIR   (as sdk_test)
 #include <cstdio>

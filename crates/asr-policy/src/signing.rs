@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! Detached signatures, trust anchors, loading and anti-rollback.
 
 use std::collections::BTreeMap;

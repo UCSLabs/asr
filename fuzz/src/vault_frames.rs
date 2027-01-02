@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! What the two ends of a vault's socket read of each other (`asr_vault_protocol`): the
 //! headers, a key row, and the host's list of users.
 

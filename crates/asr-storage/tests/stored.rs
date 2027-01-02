@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! A vault kept in a folder, across restarts: what is written, in what order, and what a changed
 //! or out-of-step folder does.
 
@@ -665,6 +667,16 @@ fn an_unfinished_write_is_removed_before_a_credential_or_key_is_taken_away() -> 
     Ok(())
 }
 
+/// Write a line to the log, for a test that did not run or not all of it, with the test's name. Not
+/// `eprintln!`: the test harness keeps to itself what a passing test prints that way.
+#[cfg(unix)]
+fn to_log(line: &str) {
+    use std::io::Write as _;
+    let test = std::thread::current();
+    let test = test.name().unwrap_or("a test");
+    let _written = writeln!(std::io::stderr().lock(), "{line} ({test})");
+}
+
 /// A leftover that cannot be removed stops a credential change before anything changes,
 /// and is reported when the vault is opened.
 #[cfg(unix)]
@@ -681,7 +693,7 @@ fn an_unfinished_write_that_cannot_be_removed_is_never_passed_over() -> TestResu
     mode(0o500)?;
     if fs::write(objects.join("probe"), b"").is_ok() {
         mode(0o700)?;
-        println!("this user may write anywhere (root?); skipped");
+        to_log("SKIPPED: this user may write anywhere (root?)");
         return Ok(());
     }
     let before = fs::read(dir.join("keyring"))?;

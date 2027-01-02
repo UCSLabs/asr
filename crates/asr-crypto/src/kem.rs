@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! ML-KEM-1024 (FIPS 203) key encapsulation, and keys wrapped under it.
 //!
 //! NIST security category 5, the parameter set CNSA 2.0 names for key establishment. ML-KEM-512 and

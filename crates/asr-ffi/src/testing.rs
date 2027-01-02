@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! What the tests share: a product installed with the shipped example-client profile, signed with
 //! a throwaway SLH-DSA key, in a folder of its own.
 

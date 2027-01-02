@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! Installed Releases for the tests of this crate and of `asr-runtime`, which includes this file by
 //! its path. A set is signed under the certificates in `fixtures/`, which OpenSSL made: the seeds of
 //! their Release signing keys are in `fixtures/make.sh`, and are worthless on purpose.

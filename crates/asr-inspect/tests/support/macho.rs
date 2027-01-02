@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! A builder for small synthetic 64-bit little-endian Mach-O images, test-only.
 
 const MH_EXECUTE: u32 = 2;
@@ -7,6 +9,10 @@ pub const CPU_X86_64: u32 = 0x0100_0007;
 const LC_SEGMENT_64: u32 = 0x19;
 const LC_SYMTAB: u32 = 0x2;
 const LC_CODE_SIGNATURE: u32 = 0x1d;
+const LC_SOURCE_VERSION: u32 = 0x2a;
+/// Commands that say nothing of hardening. Every linker writes more than this; an image with two or three
+/// commands in all is refused.
+const OTHERS: usize = 4;
 
 /// A segment: name, `initprot` and section names.
 #[derive(Clone)]
@@ -80,8 +86,8 @@ fn name16(out: &mut Vec<u8>, name: &str) {
 
 /// Build the image.
 pub fn build(spec: &MachoSpec) -> Result<Vec<u8>, String> {
-    let mut cmds_len = 0_usize;
-    let mut ncmds = 0_usize;
+    let mut cmds_len = 16 * OTHERS;
+    let mut ncmds = OTHERS;
     for seg in &spec.segments {
         cmds_len += 72 + 80 * seg.sections.len();
         ncmds += 1;
@@ -159,6 +165,11 @@ pub fn build(spec: &MachoSpec) -> Result<Vec<u8>, String> {
         put_u32(&mut out, 16);
         put_u32(&mut out, to_u32(sigoff)?);
         put_u32(&mut out, 8);
+    }
+    for _ in 0..OTHERS {
+        put_u32(&mut out, LC_SOURCE_VERSION);
+        put_u32(&mut out, 16);
+        put_u64(&mut out, 0);
     }
     out.extend_from_slice(&nlist);
     out.extend_from_slice(&strtab);

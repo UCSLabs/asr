@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! What this crate links: nothing that signs, derives keys or agrees on one. Read from
 //! `Cargo.lock`, which counts optional and other platforms' dependencies too, so the test may refuse
 //! too much and cannot miss an edge. `crate-boundaries.toml` says the same to CI.
@@ -38,12 +40,12 @@ fn linked(start: &'static str) -> BTreeSet<&'static str> {
 #[test]
 fn no_code_that_signs_or_makes_keys_is_linked() {
     const REFUSED: [&str; 14] = [
-        "asr-crypto",
-        "asr-primitives",
-        "asr-policy",
-        "asr-secrets",
-        "asr-storage",
-        "asr-runtime",
+        "ucslabs-asr-crypto",
+        "ucslabs-asr-primitives",
+        "ucslabs-asr-policy",
+        "ucslabs-asr-secrets",
+        "ucslabs-asr-storage",
+        "ucslabs-asr-runtime",
         "ml-dsa",
         "slh-dsa",
         "ml-kem",
@@ -53,9 +55,15 @@ fn no_code_that_signs_or_makes_keys_is_linked() {
         "argon2",
         "sha2",
     ];
-    let seal = linked("asr-seal");
+    let seal = linked("ucslabs-asr-seal");
     // Given that the walk reaches what is two edges away
-    for known in ["asr-core", "asr-memory", "aes-gcm-siv", "polyval", "aes"] {
+    for known in [
+        "ucslabs-asr-core",
+        "ucslabs-asr-memory",
+        "aes-gcm-siv",
+        "polyval",
+        "aes",
+    ] {
         assert!(seal.contains(known), "{known}");
     }
     // Then none of these is there, and each is somewhere in the workspace, so its name is right
@@ -65,5 +73,5 @@ fn no_code_that_signs_or_makes_keys_is_linked() {
         assert!(!seal.contains(refused), "asr-seal links {refused}");
     }
     // And the same walk does find signing where it is
-    assert!(linked("asr-crypto").contains("ml-dsa"));
+    assert!(linked("ucslabs-asr-crypto").contains("ml-dsa"));
 }

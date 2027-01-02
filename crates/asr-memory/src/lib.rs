@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! ASR memory: owned secret buffers that are zeroised on drop, optionally locked in RAM, counted
 //! against limits, plus process-wide dump suppression and an honest capability probe.
 //!
@@ -215,18 +217,28 @@ pub(crate) mod test_secret_pages {
     }
 }
 
-/// Whether the tests run under AddressSanitizer or ThreadSanitizer: CI's sanitizer job sets
-/// `SANITIZER` to `address` or `thread`, and a child process
-/// inherits it. `cfg(sanitize)` is unstable, so it cannot be a `cfg_attr`. Both runtimes make
-/// `mlock` and `mlockall` stubs that return 0 and lock nothing, so a test that reads `VmLck` asks
-/// this, and then whether `VmLck` really did not move, before it leaves that check out. Gated
-/// as its callers are, so a test build elsewhere has no dead code.
+/// Whether the tests run under AddressSanitizer or ThreadSanitizer: whoever runs them so sets
+/// `SANITIZER` to `address` or `thread`, and a child process inherits it. `cfg(sanitize)` is
+/// unstable, so it cannot be a `cfg_attr`. Both runtimes make `mlock` and `mlockall` stubs that
+/// return 0 and lock nothing, so a test that reads `VmLck` asks this, and then whether `VmLck`
+/// really did not move, before it leaves that check out. Gated as its callers are, so a test
+/// build elsewhere has no dead code.
 #[cfg(all(test, any(target_os = "linux", target_os = "android")))]
 pub(crate) fn under_a_sanitizer() -> bool {
     matches!(
         std::env::var("SANITIZER").as_deref(),
         Ok("address" | "thread")
     )
+}
+
+/// Write a line to the log, for a test that did not run or not all of it, with the test's name. Not
+/// `eprintln!`: the test harness keeps to itself what a passing test prints that way.
+#[cfg(all(test, any(target_os = "linux", target_os = "android")))]
+pub(crate) fn to_log(line: &str) {
+    use std::io::Write as _;
+    let test = std::thread::current();
+    let test = test.name().unwrap_or("a test");
+    let _written = writeln!(std::io::stderr().lock(), "{line} ({test})");
 }
 
 #[cfg(test)]

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! ASR core: the parts of the Application Security Runtime that every other ASR crate builds on.
 //!
 //! - [`error`]: one error type whose values never carry runtime data.

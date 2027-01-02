@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! Makes the seeds in `corpus/`. Run it by hand, from this folder:
 //!
 //! ```text

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! Is the program that runs the one the signed Release lists?
 //!
 //! A Release is signed under an offline root. It

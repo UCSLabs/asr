@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! The check on a Linux host: the installed files, the running program, and `asr-release-check`.
 //!
 //! A test that needs a program to change copies this test executable, changes the copy, and runs it:
@@ -92,6 +94,15 @@ fn a_running_program_is_checked_and_one_changed_byte_refuses_it() -> TestResult 
     Ok(())
 }
 
+/// Write a line to the log, for a test that did not run or not all of it, with the test's name. Not
+/// `eprintln!`: the test harness keeps to itself what a passing test prints that way.
+fn to_log(line: &str) {
+    use std::io::Write as _;
+    let test = std::thread::current();
+    let test = test.name().unwrap_or("a test");
+    let _written = writeln!(std::io::stderr().lock(), "{line} ({test})");
+}
+
 #[test]
 fn a_program_that_may_not_read_itself_is_refused_with_the_reason() -> TestResult {
     let it = copied("unreadable")?;
@@ -99,7 +110,7 @@ fn a_program_that_may_not_read_itself_is_refused_with_the_reason() -> TestResult
     // it all the same, and so do the tests when root runs them.
     set_mode(&it.program, 0o111)?;
     if fs::File::open(&it.program).is_ok() {
-        eprintln!("SKIPPED: this user reads a file of mode 0111 (root)");
+        to_log("SKIPPED: this user reads a file of mode 0111 (root)");
         return Ok(());
     }
     // A process whose file its user cannot read is not dumpable, so its /proc entry is root's.
@@ -254,7 +265,7 @@ fn a_release_owned_by_someone_other_than_the_programs_owner_is_refused() -> Test
     let program = fs::canonicalize("/usr/bin/env")?;
     let folder = Folder::new("owner")?;
     if fs::metadata(&folder.0)?.uid() == 0 {
-        eprintln!("SKIPPED: this test's files are root's");
+        to_log("SKIPPED: this test's files are root's");
         return Ok(());
     }
     let program = program.to_str().ok_or("UTF-8")?;
@@ -280,12 +291,12 @@ fn owners_that_a_user_namespace_does_not_map_are_not_one_owner() -> TestResult {
     let program = fs::canonicalize("/usr/bin/env")?;
     let folder = Folder::new("unmapped")?;
     if fs::metadata(&folder.0)?.uid() == 0 {
-        eprintln!("SKIPPED: this test's files are root's");
+        to_log("SKIPPED: this test's files are root's");
         return Ok(());
     }
     let within = |map: &str, args: &[&str]| Command::new("unshare").arg(map).args(args).output();
     if !within("-Ur", &["true"]).is_ok_and(|out| out.status.success()) {
-        eprintln!("SKIPPED: no unshare, or this host lets no user make a namespace");
+        to_log("SKIPPED: no unshare, or this host lets no user make a namespace");
         return Ok(());
     }
     let program = program.to_str().ok_or("UTF-8")?;

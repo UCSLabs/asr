@@ -1,5 +1,7 @@
+/* SPDX-FileCopyrightText: 2026 UCS Labs Limited */
+/* SPDX-License-Identifier: MIT */
+
 /* What the Go kit has in C. Go code here never makes a C pointer of its own.
- * SPDX-License-Identifier: MIT
  *
  * ASR's objects are numbers in a pointer's place. Go's runtime takes such a number for a bad pointer, so Go
  * holds them as uintptr_t, and this turns them back. */

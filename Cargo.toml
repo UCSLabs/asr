@@ -24,10 +24,12 @@ members = [
 # ASR is versioned on its own. The version is the runtime's, not a
 # consumer's; the stable compatibility contract is `asr_core::ABI_VERSION`.
 [workspace.package]
-version = "0.4.0"
+version = "0.5.0"
 edition = "2024"
 license = "MIT"
-publish = false
+publish = ["crates-io"]
+repository = "https://github.com/UCSLabs/asr"
+keywords = ["security", "secrets", "hardening"]
 
 # Third-party dependencies, declared once so every crate uses the same version. Each was
 # reviewed before it was taken. Add no other crate without a review.
@@ -89,18 +91,18 @@ toml = { version = "1.2.3", default-features = false, features = ["std", "parse"
 object = { version = "0.41.0", default-features = false, features = ["std", "read_core", "elf", "pe", "macho"] }
 
 # Workspace crates
-asr-core = { path = "crates/asr-core" }
-asr-memory = { path = "crates/asr-memory" }
-asr-primitives = { path = "crates/asr-primitives" }
-asr-crypto = { path = "crates/asr-crypto" }
-asr-seal = { path = "crates/asr-seal" }
-asr-policy = { path = "crates/asr-policy" }
-asr-secrets = { path = "crates/asr-secrets" }
-asr-storage = { path = "crates/asr-storage" }
-asr-release = { path = "crates/asr-release" }
-asr-tpm = { path = "crates/asr-tpm" }
-asr-vault-protocol = { path = "crates/asr-vault-protocol" }
-asr-runtime = { path = "crates/asr-runtime" }
+asr-core = { package = "ucslabs-asr-core", version = "=0.5.0", path = "crates/asr-core" }
+asr-memory = { package = "ucslabs-asr-memory", version = "=0.5.0", path = "crates/asr-memory" }
+asr-primitives = { package = "ucslabs-asr-primitives", version = "=0.5.0", path = "crates/asr-primitives" }
+asr-crypto = { package = "ucslabs-asr-crypto", version = "=0.5.0", path = "crates/asr-crypto" }
+asr-seal = { package = "ucslabs-asr-seal", version = "=0.5.0", path = "crates/asr-seal" }
+asr-policy = { package = "ucslabs-asr-policy", version = "=0.5.0", path = "crates/asr-policy" }
+asr-secrets = { package = "ucslabs-asr-secrets", version = "=0.5.0", path = "crates/asr-secrets" }
+asr-storage = { package = "ucslabs-asr-storage", version = "=0.5.0", path = "crates/asr-storage" }
+asr-release = { package = "ucslabs-asr-release", version = "=0.5.0", path = "crates/asr-release" }
+asr-tpm = { package = "ucslabs-asr-tpm", version = "=0.5.0", path = "crates/asr-tpm" }
+asr-vault-protocol = { package = "ucslabs-asr-vault-protocol", version = "=0.5.0", path = "crates/asr-vault-protocol" }
+asr-runtime = { package = "ucslabs-asr-runtime", version = "=0.5.0", path = "crates/asr-runtime" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -134,5 +136,5 @@ opt-level = 2
 # that names `Sha2_256s`, which is asr-crypto, at asr-crypto's level. At opt-level 0 one
 # SLH-DSA-SHA2-256s signature takes about 3 s and the self-test about 0.3 s; at 2, 0.3 s and 30 ms
 # (2026-12-11, Windows). Debug assertions and overflow checks stay on, as for every crate here.
-[profile.dev.package.asr-crypto]
+[profile.dev.package.ucslabs-asr-crypto]
 opt-level = 2

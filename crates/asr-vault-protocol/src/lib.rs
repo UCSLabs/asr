@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! How a product talks to its vault process.
 //!
 //! The keys are in a process of their own, `asr-vault-service`. A product asks it for results over a

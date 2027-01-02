@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! A whole vault program, for tests by hand and as something to start from. It is not a product's.
 //!
 //! `example-vault.service` beside this file is its unit, `example-vault.tmpfiles.conf` makes the folders

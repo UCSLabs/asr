@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! A product's keys in a process of their own, which gives out results and never a key.
 //!
 //! The product's vault program is small: it starts through `asr_runtime::start`, states a [`Policy`]

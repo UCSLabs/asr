@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! Secret classification.
 //!
 //! The class of a secret is fixed when it is stored, is authenticated in its object header, and

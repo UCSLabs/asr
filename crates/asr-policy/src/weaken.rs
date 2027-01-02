@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! The no-weakening rule (INV-020).
 
 use crate::model::{MemoryLockPolicy, Policy, PolicyMode};

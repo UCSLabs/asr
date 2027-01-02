@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! The TPM's bytes: big-endian numbers, and sized buffers of at most 65,535 bytes.
 
 use asr_core::{Error, ErrorKind, Result};

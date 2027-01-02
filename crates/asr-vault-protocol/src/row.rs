@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! A key row: a key that the vault made, wrapped under the vault's own root, for the product to store.
 //!
 //! ```text

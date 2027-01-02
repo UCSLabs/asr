@@ -48,6 +48,12 @@ that are not a request, another caller's socket), and for all who are no callers
 2. **Set the memory limits** to at least `Policy::memory()`: its `bytes` and `buffers` in the signed policy, its `locked` in the unit's
    `LimitMEMLOCK=`, with some room. `Service::new` refuses less, because one caller could otherwise use up another's. A key takes
    **three pages** of `LimitMEMLOCK=`, as its two guard pages count, and a piece of data its whole pages and two more.
+   It takes three memory mappings too. `Policy::memory().mappings` has to fit the host's `vm.max_map_count`, which is 65,530
+   where nobody changed it: room for about 21,000 keys. Where the vault cannot read it (`ProcSubset=pid`, as in the example's
+   unit), it takes that number, **so look at the host yourself if anybody may have lowered it** (`sysctl vm.max_map_count`). **Do not lock the vault's whole process** (`lock_all_memory`, `process-memory-lock`) unless the unit has
+   `LimitMEMLOCK=infinity`: every thread's stack counts then, and the vault refuses to start with a limit. `Service::new` and
+   `Service::run` ask the kernel, so a lock that ASR did not make (`mlockall`, also by a library) is seen too, and so is a limit that went down
+   in between. **Lock nothing and lower no limit once `run` has begun:** it does not look again.
 3. **Give the vault a user of its own**, and nothing else to that user. **Each caller has a socket of its own** (`Caller::socket`), in a
    folder of its own: of the vault's user, with the caller's own group, mode 2710, made by the package (tmpfiles.d). The vault does not
    start if a folder is otherwise, or if two callers have one group. Put nobody else in a caller's group, which the vault does not check.

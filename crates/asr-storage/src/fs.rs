@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! File operations: whole-file replacement that is atomic and durable where the platform allows,
 //! reads with a size limit, owner-only permissions on Unix, and an exclusive lock.
 //!

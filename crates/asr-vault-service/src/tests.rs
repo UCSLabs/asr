@@ -1,6 +1,9 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! A product that was broken into, and has the socket for itself ("Before it is called
 //! done"). Every test talks to a vault over a real socket.
 
+use std::any::Any;
 use std::io::{Read, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::os::unix::net::UnixStream;
@@ -78,10 +81,19 @@ const RULES: [Rule; 10] = [
     rule("mover", Operation::Rewrap, BOX, 100),
 ];
 
+/// A policy is a product's own, in its source, for as long as it runs. What a test makes for one is kept here:
+/// LeakSanitizer reports what nothing refers to any more.
+fn kept<T: Any + Sync>(value: T) -> &'static T {
+    static KEPT: Mutex<Vec<&'static (dyn Any + Sync)>> = Mutex::new(Vec::new());
+    let value: &'static T = Box::leak(Box::new(value));
+    KEPT.lock().unwrap().push(value);
+    value
+}
+
 fn policy() -> Policy {
     Policy {
         rows: WrapContext::new(b"example/vault-row/v1").unwrap(),
-        kinds: vec![
+        kinds: kept(vec![
             KeyKind {
                 number: TOKEN,
                 name: "token",
@@ -97,9 +109,8 @@ fn policy() -> Policy {
                 name: "box",
                 purpose: Purpose::Seal(b"example/box/v1"),
             },
-        ]
-        .leak(),
-        callers: vec![
+        ]),
+        callers: kept(vec![
             Caller {
                 user: "app",
                 socket: "/run/vault-app/socket",
@@ -118,9 +129,8 @@ fn policy() -> Policy {
                 connections: 1,
                 loads: OFTEN,
             },
-        ]
-        .leak(),
-        rules: RULES.to_vec().leak(),
+        ]),
+        rules: &RULES,
         limits: Limits {
             handles: 4,
             request: Duration::from_secs(5),
@@ -135,7 +145,7 @@ fn with_rule(operation: Operation, kind: u16, change: impl Fn(&mut Rule)) -> Pol
     let it = |r: &&mut Rule| r.operation == operation && r.kind == kind;
     change(rules.iter_mut().find(it).unwrap());
     Policy {
-        rules: rules.leak(),
+        rules: kept(rules),
         ..policy()
     }
 }
@@ -210,12 +220,12 @@ impl Folder {
             builder.mode(0o700).create(&folder).unwrap();
             let socket = folder.join("socket").into_os_string();
             Caller {
-                socket: socket.into_string().unwrap().leak(),
+                socket: kept(socket.into_string().unwrap()),
                 ..*c
             }
         };
         Policy {
-            callers: policy.callers.iter().map(own).collect::<Vec<_>>().leak(),
+            callers: kept(policy.callers.iter().map(own).collect::<Vec<_>>()),
             ..policy
         }
     }
@@ -651,15 +661,14 @@ fn a_rate_holds_over_every_connection_and_key() {
     assert_eq!(vault.log.reasons().iter().filter(rate).count(), 3);
 
     let mut loads = policy();
-    loads.callers = vec![
+    loads.callers = kept(vec![
         Caller {
             loads: slow,
             ..loads.callers[0]
         },
         loads.callers[1],
         loads.callers[2],
-    ]
-    .leak();
+    ]);
     let vault = running(loads, 7, None);
     let mut app = vault.connect();
     let row = app.make(BOX, b"b").unwrap().row;
@@ -819,7 +828,7 @@ fn one_each(callers: &[Caller]) -> &'static [Caller] {
         connections: 1,
         ..*c
     };
-    callers.iter().map(one).collect::<Vec<_>>().leak()
+    kept(callers.iter().map(one).collect::<Vec<_>>())
 }
 
 /// Otherwise a caller that connects again quickly holds more than its share of `Policy::memory`.
@@ -1016,7 +1025,7 @@ impl Gate {
 /// that accepts for it alone.
 #[test]
 fn a_refusal_that_takes_long_holds_up_no_other_caller() {
-    let gate: &Gate = Box::leak(Box::default());
+    let gate = kept(Gate::default());
     let log = Lines(Mutex::default(), Some(gate));
     let vault = running_for(policy(), 7, None, [own_uid(); 3], log);
     let _held: Vec<_> = (0..4).map(|_| vault.connect()).collect();
@@ -1268,6 +1277,7 @@ fn only_secret_memory_and_real_users_will_do() {
         bytes,
         buffers,
         locked,
+        mappings,
     } = policy().memory();
     assert_eq!(bytes, 64 + 4 * (4 * 32 + MAX_DATA) + 5 * (4 * 32 + 32));
     assert_eq!(buffers, 2 + 9 * 5);
@@ -1276,6 +1286,8 @@ fn only_secret_memory_and_real_users_will_do() {
         locked,
         (2 + 4 * 4 + 5 * 5) * 3 * page + 4 * (MAX_DATA + 2 * page)
     );
+    // Nine connections, three sockets, the program.
+    assert_eq!(mappings, 3 * buffers + (9 + 3) * 8 + 1024);
     for (bytes, buffers) in [(bytes - 1, buffers), (bytes, buffers - 1)] {
         let small = SensitiveMemory::new(MemoryConfig {
             max_sensitive_bytes: bytes,
@@ -1296,13 +1308,13 @@ fn only_secret_memory_and_real_users_will_do() {
     let own = own_name().unwrap_or_else(|| "no-such-user".into());
     for user in ["no-such-user", "root", &own] {
         let callers = vec![Caller {
-            user: String::from(user).leak(),
+            user: kept(String::from(user)),
             socket: "/run/vault/socket",
             connections: 1,
             loads: OFTEN,
         }];
         let policy = Policy {
-            callers: callers.leak(),
+            callers: kept(callers),
             rules: &[],
             ..policy()
         };
@@ -1311,16 +1323,36 @@ fn only_secret_memory_and_real_users_will_do() {
     }
 }
 
-/// Set in the child process of the next test.
+/// Set in the child process of the next two tests.
 const LIMIT_CHILD: &str = "ASR_VAULT_LIMIT_CHILD";
 
 /// A vault that may lock less than its callers can ask for together does not start. In a process
 /// of its own, as the limit is the process's.
 #[test]
 fn a_vault_that_may_lock_too_little_does_not_start() {
-    let name = "tests::child_starts_a_vault_at_its_memory_lock_limit";
+    in_a_child("tests::child_starts_a_vault_at_its_memory_lock_limit");
+}
+
+/// GHSA-vw6w-fhr4-264c.
+/// The same for a process that locks all its memory, whose limit counts more than the policy knows.
+#[test]
+fn a_vault_in_a_locked_process_with_a_limit_does_not_start() {
+    in_a_child("tests::child_starts_a_vault_in_a_locked_process");
+}
+
+/// GHSA-vw6w-fhr4-264c.
+/// And for one that was locked without ASR, which only the kernel knows of.
+#[test]
+fn a_vault_in_a_process_that_was_locked_without_asr_does_not_start() {
+    in_a_child("tests::child_starts_a_vault_in_a_process_locked_without_asr");
+}
+
+fn in_a_child(name: &str) {
     let child = std::process::Command::new(std::env::current_exe().unwrap())
         .args([name, "--exact", "--ignored", "--nocapture"])
+        // One thread: less for the child that locks all it has, where the limit is small.
+        .arg("--test-threads=1")
+        .env("MALLOC_ARENA_MAX", "1")
         .env(LIMIT_CHILD, "1")
         .output()
         .unwrap();
@@ -1330,6 +1362,101 @@ fn a_vault_that_may_lock_too_little_does_not_start() {
         "{said}\n{}",
         String::from_utf8_lossy(&child.stderr)
     );
+    // Not `eprintln!`: the test harness keeps to itself what a passing test prints that way.
+    let mut log = std::io::stderr().lock();
+    for skipped in said.lines().filter(|line| line.contains("skipped")) {
+        writeln!(log, "SKIPPED in part: {name}: {skipped}").unwrap();
+    }
+}
+
+/// The size of everything that this process has mapped, in bytes.
+fn mapped() -> u64 {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap();
+    let size = status.lines().find_map(|line| line.strip_prefix("VmSize:"));
+    let size = size.and_then(|size| size.trim().strip_suffix(" kB"));
+    size.unwrap().trim().parse::<u64>().unwrap() * 1024
+}
+
+#[test]
+#[ignore = "runs only as a child of a_vault_in_a_locked_process_with_a_limit_does_not_start"]
+fn child_starts_a_vault_in_a_locked_process() {
+    use rustix::process::{Resource, getrlimit};
+    if std::env::var_os(LIMIT_CHILD).is_none() {
+        return;
+    }
+    let folder = Folder::new();
+    let start = || {
+        let memory = memory();
+        let roots = Roots::new(root(&memory, 1), None).unwrap();
+        let log = Arc::new(Lines::default());
+        Service::with_users(policy(), users(&folder, &[1, 2, 3]), roots, memory, log)
+    };
+    let before = Arc::new(start().unwrap());
+    if asr_memory::process::lock_all_memory().is_err() {
+        println!("mlockall refused here; skipped, CHILD-DONE");
+        return;
+    }
+    if getrlimit(Resource::Memlock).current.is_some() {
+        assert_eq!(kind(start()), ErrorKind::ResourceLimit);
+        // One that was made before the lock does not serve.
+        let refused = before.run().unwrap_err();
+        assert_eq!(refused.kind(), ErrorKind::ResourceLimit, "{refused}");
+    } else {
+        start().unwrap();
+    }
+    println!("CHILD-DONE");
+}
+
+#[test]
+#[ignore = "runs only as a child of a_vault_in_a_process_that_was_locked_without_asr_does_not_start"]
+fn child_starts_a_vault_in_a_process_locked_without_asr() {
+    use rustix::mm::{MlockAllFlags, mlockall, munlockall};
+    use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
+    if std::env::var_os(LIMIT_CHILD).is_none() {
+        return;
+    }
+    // The most that this process may have, but a limit: one with none may lock all it likes, and starts.
+    let maximum = getrlimit(Resource::Memlock).maximum;
+    let limit = maximum.unwrap_or(1 << 30);
+    let current = Some(limit);
+    setrlimit(Resource::Memlock, Rlimit { current, maximum }).unwrap();
+    let folder = Folder::new();
+    let start = || {
+        let memory = memory();
+        let roots = Roots::new(root(&memory, 1), None).unwrap();
+        let log = Arc::new(Lines::default());
+        Service::with_users(policy(), users(&folder, &[1, 2, 3]), roots, memory, log)
+    };
+    // As a service does, whose files in `/proc` are then root's.
+    asr_memory::process::protect_from_debuggers().unwrap();
+    let before = Arc::new(start().unwrap());
+    // What is mapped from now on, as the stacks of its connections are; and what is mapped already, for which
+    // the limit must have room.
+    for flags in [MlockAllFlags::FUTURE, MlockAllFlags::CURRENT] {
+        if let Err(error) = mlockall(flags) {
+            let mapped = mapped();
+            assert!(
+                flags == MlockAllFlags::CURRENT && mapped > limit,
+                "{error}: {mapped} bytes are mapped, and {limit} may be locked"
+            );
+            println!("skipped: {mapped} bytes are mapped, and only {limit} may be locked");
+            continue;
+        }
+        if !asr_memory::process::is_all_memory_locked().unwrap() {
+            // Under ThreadSanitizer `mlockall` is the runtime's stub, which returns 0 and locks nothing, as
+            // rustix is built to go through libc there. Nowhere else may this be so.
+            let sanitizer = std::env::var("SANITIZER");
+            assert_eq!(sanitizer.as_deref(), Ok("thread"), "nothing is locked");
+            println!("skipped: ThreadSanitizer's runtime locks nothing");
+            continue;
+        }
+        assert_eq!(kind(start()), ErrorKind::ResourceLimit);
+        let refused = before.run().unwrap_err();
+        assert_eq!(refused.kind(), ErrorKind::ResourceLimit, "{refused}");
+        munlockall().unwrap();
+        start().unwrap();
+    }
+    println!("CHILD-DONE");
 }
 
 #[test]
@@ -1361,7 +1488,15 @@ fn child_starts_a_vault_at_its_memory_lock_limit() {
         let made = Service::with_users(policy(), users, roots, memory, log);
         setrlimit(Resource::Memlock, old).unwrap();
         match made {
-            Ok(_) => assert!(enough, "{locked}"),
+            Ok(made) => {
+                assert!(enough, "{locked}");
+                // The limit may have gone down since.
+                less.current = Some(locked as u64 - 1);
+                setrlimit(Resource::Memlock, less).unwrap();
+                let refused = Arc::new(made).run().unwrap_err();
+                setrlimit(Resource::Memlock, old).unwrap();
+                assert_eq!(refused.kind(), ErrorKind::ResourceLimit, "{refused}");
+            }
             Err(error) => {
                 assert!(!enough, "{locked}: {error}");
                 assert_eq!(error.kind(), ErrorKind::ResourceLimit);
@@ -1379,9 +1514,9 @@ fn the_folder_of_each_socket_must_be_private_and_of_its_callers_group() {
     let within = app.parent().unwrap();
     let refused = |socket: &str, gid: u32| {
         let mut callers = policy.callers.to_vec();
-        callers[APP].socket = String::from(socket).leak();
+        callers[APP].socket = kept(String::from(socket));
         let policy = Policy {
-            callers: callers.leak(),
+            callers: kept(callers),
             ..policy
         };
         let mut users = users(&folder, &[own_uid(); 3]);
@@ -1444,6 +1579,14 @@ fn the_folder_of_each_socket_must_be_private_and_of_its_callers_group() {
     assert!(!made());
 }
 
+/// Write a line to the log, for a test that did not run or not all of it, with the test's name. Not
+/// `eprintln!`: the test harness keeps to itself what a passing test prints that way.
+fn to_log(line: &str) {
+    let test = std::thread::current();
+    let test = test.name().unwrap_or("a test");
+    let _written = writeln!(std::io::stderr().lock(), "{line} ({test})");
+}
+
 /// Give the folder a group that is not the one this process gives its files, and return it. Nothing if
 /// there is none that it may give: root may give any, and others only one that they are in.
 fn give_another_group(folder: &Path) -> Option<u32> {
@@ -1472,7 +1615,7 @@ fn a_socket_that_did_not_get_its_folders_group_is_refused() {
     // It is refused in both cases below, after the first caller's: nothing is served.
     mode(last, 0o755);
     let Some(group) = give_another_group(within) else {
-        eprintln!("SKIPPED: this user has no second group to give a folder");
+        to_log("SKIPPED: this user has no second group to give a folder");
         return;
     };
     let mut users = users(&folder, &[own_uid(); 3]);
@@ -1594,7 +1737,7 @@ fn a_policy_that_says_two_things_or_has_no_bound_is_refused() {
         let mut kinds = policy().kinds.to_vec();
         change(&mut kinds);
         Policy {
-            kinds: kinds.leak(),
+            kinds: kept(kinds),
             ..policy()
         }
     };
@@ -1602,7 +1745,7 @@ fn a_policy_that_says_two_things_or_has_no_bound_is_refused() {
         let mut rules = RULES.to_vec();
         change(&mut rules);
         Policy {
-            rules: rules.leak(),
+            rules: kept(rules),
             ..policy()
         }
     };
@@ -1610,7 +1753,7 @@ fn a_policy_that_says_two_things_or_has_no_bound_is_refused() {
         let mut callers = policy().callers.to_vec();
         change(&mut callers);
         Policy {
-            callers: callers.leak(),
+            callers: kept(callers),
             ..policy()
         }
     };

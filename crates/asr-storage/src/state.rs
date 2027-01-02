@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! The state record: what a stored vault holds beside its keyring and objects.
 //!
 //! Format version 1, all integers big-endian:

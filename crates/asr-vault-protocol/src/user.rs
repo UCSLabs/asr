@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! A user's number, from the host's `/etc/passwd`.
 //!
 //! The code names its peers by user name, which it can hold as a constant. The number is the host's:

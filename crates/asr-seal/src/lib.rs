@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! Sealed frames between two processes that got their keys from the same place.
 //!
 //! For a crate that may not link signing code, such as the channel of a worker process.

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! PE inspection. Optional-header DLL characteristics, data directories and sections.
 
 use std::collections::BTreeMap;

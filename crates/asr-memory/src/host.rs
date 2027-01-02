@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! How much memory the host has free, so that a large allocation can be refused before it is
 //! tried rather than get the process killed while it is filled.
 //!

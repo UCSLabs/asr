@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! Credential changes: every one makes a new keyring key, so an older stored
 //! keyring and the credential that opened it no longer open the new one, and a new recovery secret
 //! revokes the old one.

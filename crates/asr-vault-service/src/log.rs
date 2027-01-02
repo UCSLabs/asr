@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! What the vault says about what it did: a line for a refusal, and counts. Never a message, a key, a
 //! handle or a row.
 

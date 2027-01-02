@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! A host file that was put back, stopped half way or belongs to another host changes nothing
 //! about what `finish_update`, `retire` and `make_counter` promise.
 
@@ -41,7 +43,7 @@ fn prepare(machine: &Machine) -> Vec<u8> {
 fn stop_a_finish(machine: &Machine, stop: Stop) -> Vec<u8> {
     let (tpm, does) = wired(machine, Does::default());
     does.lock().unwrap().stop = Some(stop);
-    assert!(HostSeal::finish_update(&machine.halves(), tpm, &memory()).is_err());
+    assert!(machine.finish_with(tpm).is_err());
     host_file(machine)
 }
 
@@ -81,9 +83,16 @@ fn an_update_ends_the_old_seal_whatever_is_written_to_the_folder_meanwhile() {
 
 #[test]
 fn an_update_that_starts_from_a_half_way_file_ends_the_seals_before_it_too() {
-    let Some(mut machine) = Machine::new() else {
-        return;
-    };
+    // Whether the second update was prepared, or stopped once its file was stored.
+    for stopped in [false, true] {
+        let Some(machine) = Machine::new() else {
+            return;
+        };
+        start_from_a_half_way_file(machine, stopped);
+    }
+}
+
+fn start_from_a_half_way_file(mut machine: Machine, stopped: bool) {
     let host = new_host(&machine);
     let wrapped = host
         .wrap(Export::Checked, None, context(), b"", &ROOT)
@@ -95,15 +104,29 @@ fn an_update_that_starts_from_a_half_way_file_ends_the_seals_before_it_too() {
     let (tpm, does) = wired(&machine, Does::default());
     let path = machine.halves().join("host-half");
     does.lock().unwrap().look = Some((Command::NvIncrement, path, Vec::new()));
-    drop(HostSeal::finish_update(&machine.halves(), tpm, &memory()).unwrap());
+    drop(machine.finish_with(tpm).unwrap());
     let half_way = does.lock().unwrap().look.take().unwrap().2;
     assert!(HostFile::parse(&half_way).unwrap().file.update.is_some());
 
     // It is in the place of the file that the second update prepared, and nothing else is wrong.
-    let prepared = prepare(&machine);
+    let prepared = if stopped {
+        let (tpm, does) = wired(&machine, says(Command::NvIncrement, 0x921));
+        let host = HostSeal::open(&machine.halves(), tpm, &memory(), machine.named()).unwrap();
+        assert_eq!(kind(host.prepare_update()), Some(ErrorKind::Platform));
+        drop((host, does));
+        host_file(&machine)
+    } else {
+        prepare(&machine)
+    };
     let present = tpm_number(&machine, &prepared);
     machine.start(NEW);
     put_file(&machine, &half_way);
+    if !stopped {
+        // It is an earlier file, and ends nothing. The one that was prepared does.
+        assert_eq!(kind(machine.finish()), Some(ErrorKind::PolicyViolation));
+        assert_eq!(tpm_number(&machine, &prepared), present);
+        put_file(&machine, &prepared);
+    }
     let host = machine.finish().unwrap();
     let root = host.unwrap(None, context(), b"", &wrapped).unwrap();
     assert!(root.ct_eq(&ROOT));
@@ -200,7 +223,7 @@ fn retire_ends_only_the_seal_that_the_caller_names() {
     put_file(&machine, &own);
     let _retired = retire(&machine, machine.tpm(), index).unwrap();
     assert!(machine.tpm_opens(&own).is_err());
-    HostSeal::open(&folder, machine.tpm(), &memory()).unwrap();
+    HostSeal::open(&folder, machine.tpm(), &memory(), Expected::Any).unwrap();
 }
 
 /// A host with a store, and its file from before the store's counter was made.
@@ -283,7 +306,7 @@ fn a_tpm_that_cannot_say_whether_there_is_a_counter_gets_no_second_one() {
     let all = counters(&machine);
     put_file(&machine, &earlier);
     let (tpm, does) = wired(&machine, Does::default());
-    let host = HostSeal::open(&machine.halves(), tpm, &memory()).unwrap();
+    let host = HostSeal::open(&machine.halves(), tpm, &memory(), machine.named()).unwrap();
     does.lock().unwrap().says = Some((Command::NvRead, 0x921));
     assert_eq!(kind(host.make_counter()), Some(ErrorKind::Platform));
     drop(host);
@@ -442,7 +465,7 @@ fn a_stop_at_any_point_of_making_the_counter_leaves_one_at_most() {
     let commands = stop_at_each(|stop| {
         machine.go_back(&set_up, OLD);
         let (tpm, does) = wired(&machine, Does::default());
-        let host = HostSeal::open(&machine.halves(), tpm, &memory()).unwrap();
+        let host = HostSeal::open(&machine.halves(), tpm, &memory(), machine.named()).unwrap();
         does.lock().unwrap().stop = Some(stop);
         let made = host.make_counter().is_ok();
         drop(host);
@@ -513,7 +536,7 @@ fn a_stop_at_any_point_of_a_restore_is_done_again() {
             sink(),
             &recovery,
             b"a new passphrase",
-            Some(Arc::new(host)),
+            RestoreAnchor::Same(Arc::new(host)),
         )
     };
     let mut stopped_at = |command| {
@@ -521,7 +544,7 @@ fn a_stop_at_any_point_of_a_restore_is_done_again() {
             machine.go_back(&set_up, OLD);
             put(&backup);
             let (tpm, does) = wired(&machine, Does::default());
-            let host = HostSeal::open(&machine.halves(), tpm, &memory()).unwrap();
+            let host = HostSeal::open(&machine.halves(), tpm, &memory(), machine.named()).unwrap();
             does.lock().unwrap().stop = Some(Stop {
                 of: Some(command),
                 ..stop

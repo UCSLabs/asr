@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! ASR secrets: the Hardened Secret Protection System (HSPS).
 //!
 //! - [`SecretClass`]: what a secret is, and whether its plaintext may ever leave the vault.

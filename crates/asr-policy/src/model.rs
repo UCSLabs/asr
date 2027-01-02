@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! The typed policy model: what a validated policy says. Fields are plain data; a [`Policy`] can
 //! only be built by [`Policy::parse`], which validates it.
 

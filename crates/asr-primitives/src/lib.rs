@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! ASR's primitives that use no key: SHA-384 and the operating system's randomness.
 //!
 //! For a crate that must not link signing, encryption or key-derivation code but still needs an

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! Trust domains and security scopes.
 //!
 //! Every key ASR derives or wraps is bound to a [`SecurityScope`]: one trust domain and one

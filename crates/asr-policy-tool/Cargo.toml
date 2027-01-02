@@ -1,10 +1,12 @@
 [package]
-name = "asr-policy-tool"
+name = "ucslabs-asr-policy-tool"
 description = "ASR policy tool: validate, sign offline and verify product security policies"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+repository.workspace = true
+keywords.workspace = true
 
 [lints]
 workspace = true

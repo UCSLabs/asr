@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! A host's two halves, what is derived from them, and the counter.
 
 use std::path::Path;
@@ -57,11 +59,33 @@ impl Export {
     }
 }
 
+/// Which seal the caller of [`HostSeal::open`] means. A folder says only which one it has now, and who
+/// writes there can put another host's file in it, or that of an earlier set-up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Expected {
+    /// The one with this index: what [`HostSeal::seal_index`] gave when the host was set up, **never from
+    /// the folder**. Any other is refused before the TPM is asked.
+    Index(u32),
+    /// Whichever is in the folder. Only for a caller that learns which one it is from what it opens next: a
+    /// start, whose root key opens with the halves that wrapped it and no others. **No update is prepared
+    /// on such a host,** and it is no anchor for a restore.
+    Any,
+}
+
 struct Inner {
     tpm: Tpm,
     file: HostFile,
     /// The last write of the file failed, so the disk may not have what is here.
     unsaved: bool,
+    /// An update was begun in the file, and the files from before it may still open.
+    earlier_open: bool,
+}
+
+impl Inner {
+    /// The second object is in the file on the disk, and no file from before the update opens.
+    fn prepared(&self) -> bool {
+        self.file.update_sealed() && !self.unsaved && !self.earlier_open
+    }
 }
 
 /// A host that can open what was sealed to it: the open halves, and the TPM.
@@ -78,6 +102,8 @@ pub struct HostSeal {
     file_key: SecretBuf,
     inner: Mutex<Inner>,
     folder: Folder,
+    /// The caller said which seal this is, or made it.
+    named: bool,
 }
 
 impl core::fmt::Debug for HostSeal {
@@ -116,6 +142,10 @@ fn auth(secret: &SecretBuf) -> Result<&[u8; AUTH_LEN]> {
 const NO_COUNTER: &str = "this host has no counter, or its file is an older copy";
 const NOT_PREPARED: &str = "no update was prepared";
 
+/// The context of the error for a folder with no file in it, which [`HostSeal::retire`] gives only if
+/// the TPM has no such counter either. **It does not say that a seal has ended.**
+pub const NO_HALVES: &str = "this host has no halves";
+
 const fn state(context: &'static str) -> Error {
     Error::new(ErrorKind::InvalidState, context)
 }
@@ -125,6 +155,17 @@ const fn gave_something_else() -> Error {
         ErrorKind::IntegrityFailure,
         "the TPM gave back something else",
     )
+}
+
+/// Refuse a file of another seal than the one that the caller means.
+fn require(file: &HostFile, seal_index: u32) -> Result<()> {
+    if file.seal.0.index == seal_index {
+        return Ok(());
+    }
+    Err(Error::new(
+        ErrorKind::InvalidArgument,
+        "the host's half is of another seal than the one that was named",
+    ))
 }
 
 impl HostFile {
@@ -220,15 +261,38 @@ fn count_up(
     })
 }
 
+/// Raise the attempts counter to the number that the file's first object demands, if it is the next one. Of a
+/// file that nothing has authenticated yet, see first that it has such an object ([`Tpm::demands`]).
+fn reach_attempts(tpm: &mut Tpm, file: &HostFile, secret: &SecretBuf) -> Result<()> {
+    let (counter, wanted) = file.attempts;
+    let secret = auth(secret)?;
+    tpm.with_object(&file.sealed, |tpm, object| {
+        let now = tpm.number(counter, object, secret)?;
+        if now.checked_add(1) == Some(wanted) {
+            tpm.count_up(counter, Some(now), object, secret)?;
+        }
+        Ok(())
+    })
+}
+
 /// What [`HostSeal::retire`] left behind.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[must_use = "a counter that is left takes room in the TPM, and nothing else names it"]
+#[must_use = "it names the counters that are left, and those of any other seal"]
 pub struct Retired {
     /// The NV indices of the host's counters that the TPM did not remove. Empty, as a rule. They are what
     /// the file named, and where this host's store counter would be. **One that the TPM would not let us
     /// read may be another program's**, if the file was changed, or not there at all. So a person looks at
     /// each before removing it: `docs/tpm.md`, "Counters that are left".
     pub counters_left: Vec<u32>,
+    /// The NV indices of every other counter in the TPM that looks like one of ASR's. `None` if the TPM did not
+    /// give the whole list: **then nothing is known of them.**
+    ///
+    /// **A person compares them with their notes.** Each seal has two counters, and a third with a store, so
+    /// other products on this TPM account for some. One that nobody can account for may be of the seal that was
+    /// meant: if the host's file and the record of its index were changed together, this call ended another
+    /// seal, and the one that was meant still opens. A counter made by another program can look the same, and
+    /// the TPM's answer has no HMAC. `docs/tpm.md`, "Other seals in the TPM".
+    pub other_counters: Option<Vec<u32>>,
 }
 
 impl HostSeal {
@@ -237,6 +301,9 @@ impl HostSeal {
     /// the wire to the TPM in the clear here, so this is for the day a host is set up.
     ///
     /// **Write down [`Self::seal_index`],** away from this host: [`Self::retire`] asks for it.
+    ///
+    /// **It does not look for an earlier seal in the TPM,** and gives no warning of one. If this host had one,
+    /// [`Self::retire`] that first: until then it opens with a copy of its file.
     ///
     /// After an error or a stop at any step, call it again. An error leaves no counter in the TPM. A stop
     /// can leave up to two that no file names, which take up places (`docs/known-limitations.md`).
@@ -296,7 +363,7 @@ impl HostSeal {
             }
             return Err(e);
         }
-        Self::assemble(folder, tpm, memory, file, halves, secret)
+        Self::assemble(folder, tpm, memory, file, halves, secret, true)
     }
 
     /// Open what was just sealed, and store the file.
@@ -316,10 +383,12 @@ impl HostSeal {
     /// Open this host's halves. The TPM gives its half only if the host started with Secure Boot as it
     /// did when it was sealed (PCR 7), only to who has the host's half, and only from the file that the
     /// last [`Self::create`] or [`Self::finish_update`] wrote: an older copy demands older numbers of the
-    /// seal's counters.
+    /// seal's counters. **More than one seal can be good in one TPM,** another product's or an earlier set-up's
+    /// that nobody retired, so the caller says which one it means.
     ///
     /// # Errors
     ///
+    /// [`ErrorKind::InvalidArgument`] if the file is of another seal than `expected`.
     /// [`ErrorKind::PolicyViolation`] if the host started otherwise, or the file is an older copy;
     /// [`ErrorKind::InvalidState`] if the
     /// folder has no half, is in use, **or an update was prepared and not finished**, so that a host
@@ -334,20 +403,27 @@ impl HostSeal {
     ///
     /// If it says that an update was prepared and nobody prepared one, the file is not this host's present
     /// one: put the kept copy back.
-    pub fn open(folder: &Path, tpm: Tpm, memory: &SensitiveMemory) -> Result<Self> {
+    pub fn open(
+        folder: &Path,
+        tpm: Tpm,
+        memory: &SensitiveMemory,
+        expected: Expected,
+    ) -> Result<Self> {
         let (folder, bytes) = Self::load(folder, memory)?;
         let Parsed { file, .. } = HostFile::parse(bytes.expose())?;
+        let named = match expected {
+            Expected::Index(index) => require(&file, index).map(|()| true)?,
+            Expected::Any => false,
+        };
         if file.update.is_some() {
             return Err(state("an update was prepared: finish it first"));
         }
-        Self::open_start_up(folder, tpm, memory, &bytes)
+        Self::open_start_up(folder, tpm, memory, &bytes, named)
     }
 
     fn load(folder: &Path, memory: &SensitiveMemory) -> Result<(Folder, SecretBuf)> {
         let folder = Folder::take(folder, false)?;
-        let bytes = folder
-            .read(MAX_LEN, memory)?
-            .ok_or(state("this host has no halves"))?;
+        let bytes = folder.read(MAX_LEN, memory)?.ok_or(state(NO_HALVES))?;
         Ok((folder, bytes))
     }
 
@@ -357,8 +433,9 @@ impl HostSeal {
         tpm: Tpm,
         memory: &SensitiveMemory,
         bytes: &SecretBuf,
+        named: bool,
     ) -> Result<Self> {
-        Self::open_one(folder, tpm, memory, bytes, |file| {
+        Self::open_one(folder, tpm, memory, bytes, named, |file| {
             Some((&file.sealed, file.demand()))
         })
     }
@@ -370,6 +447,7 @@ impl HostSeal {
         mut tpm: Tpm,
         memory: &SensitiveMemory,
         bytes: &SecretBuf,
+        named: bool,
         which: impl FnOnce(&HostFile) -> Option<(&Sealed, Demand)>,
     ) -> Result<Self> {
         let Parsed {
@@ -383,7 +461,7 @@ impl HostSeal {
         let tpm_half = tpm.unseal(sealed, demand, auth(&secret)?, memory, HALF_LEN)?;
         let halves = join(memory, &tpm_half, half)?;
         hmac_sha384_verify(file_key(memory, &halves)?.expose(), &[body], tag)?;
-        Self::assemble(folder, tpm, memory, file, halves, secret)
+        Self::assemble(folder, tpm, memory, file, halves, secret, named)
     }
 
     fn assemble(
@@ -393,6 +471,7 @@ impl HostSeal {
         file: HostFile,
         halves: SecretBuf,
         host_secret: SecretBuf,
+        named: bool,
     ) -> Result<Self> {
         Ok(Self {
             memory: memory.clone(),
@@ -404,14 +483,17 @@ impl HostSeal {
                 tpm,
                 file,
                 unsaved: false,
+                earlier_open: false,
             }),
             folder,
+            named,
         })
     }
 
     /// The NV index of the seal's counter, which is this seal's name: no two in one TPM have the same. It
-    /// is no secret. **Write it down when the host is set up, away from the host,** and give it to
-    /// [`Self::retire`], which must not take it from the folder.
+    /// is no secret. **Write it down when the host is set up, away from the host.** The calls that change a
+    /// seal ask for it: [`Self::open`] before an update, [`Self::finish_update`] and [`Self::retire`]. None of
+    /// them may get it from the folder.
     #[must_use]
     pub fn seal_index(&self) -> u32 {
         self.inner().file.seal.0.index
@@ -568,22 +650,60 @@ impl HostSeal {
     /// Before a planned change that PCR 7 will show (firmware, `dbx`, Secure Boot's keys, the boot loader
     /// shim, its SBAT level or its keys): make a second object that opens without PCR 7, once, for
     /// [`Self::finish_update`]. The host goes on as before, but does not open again until the update is
-    /// finished.
+    /// finished. **No earlier copy of its file opens either,** as this raises a counter in the TPM: nobody can
+    /// put one back to hide that an update is prepared. So a copy that you keep must be made after this.
     ///
-    /// **After an error the update is not prepared: call this again before the change.**
+    /// The second object is made only once the earlier files have ended. So an error leaves either a host that
+    /// opens as before and no such object, or one that does not open until [`Self::finish_update`].
+    ///
+    /// **After an error the update is not prepared: call this again before the change,** as the host may open
+    /// with PCR 7 as it is now and with no other. If the process has
+    /// ended meanwhile and [`Self::open`] says that an update was prepared, [`Self::finish_update`] comes
+    /// first, and then this again.
     ///
     /// # Errors
     ///
-    /// [`ErrorKind::InvalidState`] if an update is prepared already, or if the folder was replaced by
-    /// another; the TPM's and the disk's own.
+    /// [`ErrorKind::InvalidState`] if an update is prepared already, if the host was opened as
+    /// [`Expected::Any`], or if the folder was replaced by another; the TPM's and the disk's own.
     pub fn prepare_update(&self) -> Result<()> {
+        if !self.named {
+            return Err(state(
+                "the host was opened without the index of its seal: no update is prepared on it",
+            ));
+        }
         let mut inner = self.inner();
-        if inner.file.update.is_some() {
-            if inner.unsaved {
-                // Made before, and not stored for certain. The file is replaced whole, so again is safe.
-                return self.save(&mut inner);
-            }
+        if inner.prepared() {
             return Err(state("an update is prepared already"));
+        }
+        self.seal_for_update(&mut inner)
+    }
+
+    /// Make the second object, and store it. **Before it is made, every file that opens this host and names no
+    /// update has ended.** Otherwise one of those, put back, would hide that the object is there, also when
+    /// this fails: what was to be stored may have been read.
+    ///
+    /// 1. Seal for the next number of the attempts counter, under PCR 7 as it is, and store that in a file that
+    ///    says that an update was begun. Nothing in it opens without PCR 7.
+    /// 2. Raise the counter. From here on only such a file opens the host, and only [`Self::finish_update`]
+    ///    takes it.
+    /// 3. Make the second object, and store it beside the first.
+    ///
+    /// After an error, again goes on from where it stopped.
+    fn seal_for_update(&self, inner: &mut Inner) -> Result<()> {
+        if !inner.file.update_sealed() && !inner.earlier_open {
+            self.begin_update(inner)?;
+        }
+        if inner.unsaved {
+            // The file is replaced whole, so again is safe.
+            self.save(inner)?;
+        }
+        if inner.earlier_open {
+            let Inner { tpm, file, .. } = &mut *inner;
+            reach_attempts(tpm, file, &self.host_secret)?;
+            inner.earlier_open = false;
+        }
+        if inner.file.update_sealed() {
+            return Ok(());
         }
         let secret = auth(&self.host_secret)?;
         let (tpm_half, _) = split(&self.halves)?;
@@ -600,14 +720,64 @@ impl HostSeal {
         }
         file.update = Some(Update { number, sealed });
         // If this fails, the file may or may not have it, and the next call stores it again.
-        self.save(&mut inner)
+        self.save(inner)
     }
 
-    /// Whether [`Self::prepare_update`] succeeded: the update is in the file.
+    /// Step 1 of [`Self::seal_for_update`], up to the store.
+    fn begin_update(&self, inner: &mut Inner) -> Result<()> {
+        let Inner { tpm, file, .. } = &mut *inner;
+        let (seal, (attempts, last)) = (file.seal, file.attempts);
+        let next = last
+            .checked_add(1)
+            .ok_or(Error::new(ErrorKind::ResourceLimit, "the attempts counter"))?;
+        // The seal's counter is past this number, so what stands beside it can open nothing.
+        let passed = seal
+            .1
+            .checked_sub(1)
+            .ok_or(state("the seal's counter has no number before its own"))?;
+        let demand = |number| Demand::StartUp {
+            seal,
+            attempts: (attempts, number),
+        };
+        let sealed = self.seal_for_next(tpm, file, demand(next), demand(last))?;
+        file.update = Some(Update {
+            number: passed,
+            sealed: sealed.clone(),
+        });
+        file.sealed = sealed;
+        file.attempts = (attempts, next);
+        inner.earlier_open = true;
+        inner.unsaved = true;
+        Ok(())
+    }
+
+    /// Seal for `next`, which the TPM's counters have not reached, under PCR 7 as it is now. It cannot be
+    /// opened yet, and once the counters move there is no way back. So one that differs in the number alone, for
+    /// `now`, is opened in its place, and the new one is loaded, which this TPM does only with what it made.
+    fn seal_for_next(
+        &self,
+        tpm: &mut Tpm,
+        file: &HostFile,
+        next: Demand,
+        now: Demand,
+    ) -> Result<Sealed> {
+        let secret = auth(&self.host_secret)?;
+        let (tpm_half, _) = split(&self.halves)?;
+        let pcr = tpm.start_up_pcr()?;
+        let (sealed, tried) = tpm.with_object(&file.sealed, |tpm, object| {
+            let mut seal = |demand| tpm.seal(object, demand, &pcr, secret, &self.memory, tpm_half);
+            Ok((seal(next)?, seal(now)?))
+        })?;
+        let (secret, memory) = (&self.host_secret, &self.memory);
+        open_and_compare(tpm, &tried, now, secret, memory, tpm_half)?;
+        tpm.with_object(&sealed, |_, _| Ok(()))?;
+        Ok(sealed)
+    }
+
+    /// Whether [`Self::prepare_update`] succeeded: the update is in the file, and no earlier file opens.
     #[must_use]
     pub fn update_prepared(&self) -> bool {
-        let inner = self.inner();
-        inner.file.update.is_some() && !inner.unsaved
+        self.inner().prepared()
     }
 
     /// After the change and the restart, **in the operator's tool and nowhere else**: open the second
@@ -616,32 +786,53 @@ impl HostSeal {
     /// file, nor what an update left that stopped, whatever is put back in the firmware. It also ends an
     /// update that did not take place.
     ///
+    /// `seal_index` is what [`Self::seal_index`] gave when the host was set up, **from the operator's notes
+    /// and never from the folder**: a prepared file of another seal in this TPM would finish that one's update,
+    /// and leave this one's second object good.
+    ///
+    /// **"No update was prepared", after [`Self::prepare_update`] succeeded,** means that an earlier call of
+    /// this ended the update, or that the file is not the one that `prepare_update` wrote. If [`Self::open`]
+    /// opens the host, no object that opens without PCR 7 is left: the update is finished. If not, put that file back. If no copy of it is left,
+    /// [`Self::retire`] the host, which works with the earlier file that is there.
+    ///
     /// After a stop at any step, call this again, **before the firmware is changed once more**: for a moment
     /// between two writes, only PCR 7 as it is now opens the host.
     ///
     /// # Errors
     ///
-    /// [`ErrorKind::PolicyViolation`] if Secure Boot is off; [`ErrorKind::InvalidState`] if no update
+    /// [`ErrorKind::PolicyViolation`] if Secure Boot is off; [`ErrorKind::InvalidArgument`] if the file is of
+    /// another seal than `seal_index`: nothing was changed; [`ErrorKind::InvalidState`] if no update
     /// was prepared, or the file is an older copy; as [`Self::open`].
-    pub fn finish_update(folder: &Path, mut tpm: Tpm, memory: &SensitiveMemory) -> Result<Self> {
+    pub fn finish_update(
+        folder: &Path,
+        mut tpm: Tpm,
+        memory: &SensitiveMemory,
+        seal_index: u32,
+    ) -> Result<Self> {
         tpm.require_secure_boot()?;
         // Read once. Whatever is put in the folder from here on is not looked at.
         let (folder, bytes) = Self::load(folder, memory)?;
         let Parsed { file, half, .. } = HostFile::parse(bytes.expose())?;
+        require(&file, seal_index)?;
         let prepared = file.update.as_ref().ok_or(state(NOT_PREPARED))?.number;
         let number = seal_number(&mut tpm, &file, &host_secret(memory, half)?)?;
         let host = if number == prepared {
-            Self::open_one(folder, tpm, memory, &bytes, |file| {
+            Self::open_one(folder, tpm, memory, &bytes, true, |file| {
                 let update = file.update.as_ref()?;
                 Some((&update.sealed, Demand::Update(file.seal.0, update.number)))
             })?
         } else if number == file.seal.1 {
-            // Stopped after the counter went up, or a copy of the file from such a moment. The second
-            // object that it has is dead, but there may be another that was prepared since. So this is a
-            // host that opens as it is, and its update begins again.
-            let host = Self::open_start_up(folder, tpm, memory, &bytes)?;
-            host.inner().file.update = None;
-            host.prepare_update()?;
+            // Stopped after the counter went up, or a copy of the file from such a moment, which opens until
+            // an update is prepared again. Or stopped as an update was begun. What the file has in the place of
+            // the second object opens nothing, but there may be one, of a call that could not store it. So this
+            // is a host that opens as it is, and its update begins again.
+            //
+            // The TPM may not have counted yet. It does so only for an object that this TPM made for that
+            // number and PCR 7 as it is: a number that somebody wrote in the file would end the good files.
+            tpm.demands(&file.sealed, file.demand())?;
+            reach_attempts(&mut tpm, &file, &host_secret(memory, half)?)?;
+            let host = Self::open_start_up(folder, tpm, memory, &bytes, true)?;
+            host.seal_for_update(&mut host.inner())?;
             host
         } else {
             return Err(state(
@@ -655,7 +846,6 @@ impl HostSeal {
     /// Seal under PCR 7 as it is now, and end every seal of before: the second half of an update, on a
     /// host whose second object opens.
     fn seal_again(&self) -> Result<()> {
-        let secret = auth(&self.host_secret)?;
         let (tpm_half, _) = split(&self.halves)?;
         let mut inner = self.inner();
         let Inner { tpm, file, .. } = &mut *inner;
@@ -664,7 +854,6 @@ impl HostSeal {
         let next = last
             .checked_add(1)
             .ok_or(Error::new(ErrorKind::ResourceLimit, "the seal's counter"))?;
-        let pcr = tpm.start_up_pcr()?;
         // A stop may have left a seal for the next number, under keys that the firmware had then. So this
         // attempt has a number of its own, which only the TPM gives out, and which ends all the others.
         let attempts = file.attempts.0;
@@ -673,20 +862,7 @@ impl HostSeal {
             seal: (counter, number),
             attempts: (attempts, attempt),
         };
-        let (sealed, tried) = tpm.with_object(&file.sealed, |tpm, object| {
-            let mut seal =
-                |number| tpm.seal(object, demand(number), &pcr, secret, &self.memory, tpm_half);
-            Ok((seal(next)?, seal(last)?))
-        })?;
-        // The new one cannot open before the counter moves, and then there is no way back. So one that
-        // differs in the number alone is opened in its place, and the new one is loaded, which this TPM
-        // does only with what it made.
-        let same = |tpm: &mut Tpm, sealed, number| {
-            let secret = &self.host_secret;
-            open_and_compare(tpm, sealed, demand(number), secret, &self.memory, tpm_half)
-        };
-        same(tpm, &tried, last)?;
-        tpm.with_object(&sealed, |_, _| Ok(()))?;
+        let sealed = self.seal_for_next(tpm, file, demand(next), demand(last))?;
         file.sealed = sealed;
         file.seal = (counter, next);
         file.attempts = (attempts, attempt);
@@ -695,8 +871,10 @@ impl HostSeal {
         let Inner { tpm, file, .. } = &mut *inner;
         // From here on, the second object does not open, and the first one does.
         count_up(tpm, &file.sealed, counter, Some(last), &self.host_secret)?;
-        same(tpm, &file.sealed, next)?;
+        let (secret, memory) = (&self.host_secret, &self.memory);
+        open_and_compare(tpm, &file.sealed, demand(next), secret, memory, tpm_half)?;
         file.update = None;
+        inner.earlier_open = false;
         self.save(&mut inner)
     }
 
@@ -713,8 +891,17 @@ impl HostSeal {
     /// file does not name it. The seals stay ended. One that could not be removed is no error: [`Retired`]
     /// names it, as nothing else does by then.
     ///
-    /// After a stop at any step, call this again. If it says then that the folder has no half, the seals
-    /// have ended, and counters may be left in the TPM.
+    /// **`Ok` is about the seal at `seal_index`, and no other.** If that number was not from notes kept away from
+    /// this host, somebody may have changed it together with the file. So [`Retired::other_counters`] lists what
+    /// else in the TPM looks like a seal's.
+    ///
+    /// After a stop at any step, call this again.
+    ///
+    /// **Only `Ok` says that the seals have ended.** A folder with no half in it does not: someone can have
+    /// taken the file away, and a copy of it may still open. If the TPM still has a counter at `seal_index`, the
+    /// error says that the seal may be good. Put a copy of the file back and call this again, or remove that
+    /// counter by hand (`docs/tpm.md`, "The folder has no half"). If the TPM says that it has none, the error
+    /// is [`NO_HALVES`]. That answer has no HMAC, so it is no proof either.
     ///
     /// # Errors
     ///
@@ -728,7 +915,8 @@ impl HostSeal {
     /// [`ErrorKind::UnsupportedFormat`], [`ErrorKind::AuthenticationFailed`] (it names a counter that is
     /// not this host's, or not of that kind) or [`ErrorKind::InvalidState`] (a counter that "is gone from
     /// the TPM"). Calling this again does not help with any of those.
-    /// [`ErrorKind::InvalidState`] also if the folder has no half or is in use.
+    /// [`ErrorKind::InvalidState`] also if the folder has no half or is in use. With no half,
+    /// [`ErrorKind::InvalidArgument`] if `seal_index` is none that a seal can have.
     pub fn retire(
         folder: &Path,
         mut tpm: Tpm,
@@ -737,14 +925,23 @@ impl HostSeal {
         seal_index: u32,
     ) -> Result<Retired> {
         export.require()?;
-        let (folder, bytes) = Self::load(folder, memory)?;
+        // A folder that is gone is as one with nothing in it.
+        let gone = matches!(folder.try_exists(), Ok(false));
+        let loaded = if gone {
+            Err(state(NO_HALVES))
+        } else {
+            Self::load(folder, memory)
+        };
+        let (folder, bytes) = match loaded {
+            Err(e) if e.context() == NO_HALVES && tpm.has_counter_at(seal_index)? => {
+                return Err(state(
+                    "the folder has no half, and the TPM still has the seal's counter: the seal may be good",
+                ));
+            }
+            loaded => loaded?,
+        };
         let Parsed { file, half, .. } = HostFile::parse(bytes.expose())?;
-        if file.seal.0.index != seal_index {
-            return Err(Error::new(
-                ErrorKind::InvalidArgument,
-                "the host's half is of another seal than the one to end",
-            ));
-        }
+        require(&file, seal_index)?;
         // The TPM takes that counter only with the secret of the host that made it. So from here on the
         // half is the right one, whatever else in the file was changed.
         let secret = host_secret(memory, half)?;
@@ -779,8 +976,15 @@ impl HostSeal {
             });
             Ok(())
         });
+        let counters_left: Vec<u32> = left.iter().map(|counter| counter.index).collect();
+        // The seal has ended, so an error here is no error of this call. But it must not read like "none".
+        let other_counters = tpm.counters_like_ours().ok().map(|mut others| {
+            others.retain(|index| !counters_left.contains(index));
+            others
+        });
         Ok(Retired {
-            counters_left: left.iter().map(|counter| counter.index).collect(),
+            counters_left,
+            other_counters,
         })
     }
 
@@ -880,6 +1084,10 @@ impl StoreAnchor for HostSeal {
         let mut inner = self.inner();
         let (_, number) = self.count(&mut inner)?;
         Ok(inner.file.counter.is_some_and(|(_, first)| first == number))
+    }
+
+    fn named(&self) -> bool {
+        self.named
     }
 
     fn raise(&self, from: u64) -> Result<()> {

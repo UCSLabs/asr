@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! Shared helpers. They return `Result`; only `#[test]` functions may unwrap.
 
 pub type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;

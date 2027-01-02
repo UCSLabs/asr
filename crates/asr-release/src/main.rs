@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! `asr-release-check`: is this program the one the signed Release lists?
 //!
 //! ```text

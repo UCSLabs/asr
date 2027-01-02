@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! ASR storage: where a product keeps its vaults and its policy floor.
 //!
 //! - [`StoredVault`]: one vault in one folder. It writes the keyring before any object under a
@@ -24,4 +26,4 @@ mod stored;
 
 pub use floor::{FloorRecord, PolicyFloor};
 pub use state::StateRecord;
-pub use stored::{NewStoredVault, ObjectId, StoredVault};
+pub use stored::{NewStoredVault, ObjectId, RestoreAnchor, StoredVault};

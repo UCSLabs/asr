@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! What `asr-tpm` reads: a TPM's answers, which come from a chip or from whoever sits on the
 //! wire to it, and the host's own file, which anyone who can write the disk can change.
 

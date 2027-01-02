@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! PE verdicts on synthetic images, on every platform.
 
 use asr_core::ErrorKind;
@@ -433,4 +435,42 @@ fn relocations_the_loader_cannot_use_are_not_evidence_of_aslr() -> TestResult {
         },
         Finding::Absent,
     )
+}
+
+/// GHSA-9v8h-94c8-9whm.
+/// musl's loader takes a file for an ELF library by the two bytes at offset 16 alone. An image that is judged as
+/// PE must not be one that it maps.
+#[test]
+fn an_image_that_reads_as_elf_too_is_refused() -> TestResult {
+    for pe64 in [true, false] {
+        let mut spec = PeSpec::hardened();
+        if !pe64 {
+            spec.pe64 = false;
+            spec.machine = 0x14c; // i386
+            spec.cookie = Some(0x10_2030);
+        }
+        let mut bytes = build(&spec)?;
+        // `ET_EXEC` and `ET_DYN` in either byte order, and what linkers write there.
+        for (etype, good) in [
+            ([2, 0], false),
+            ([3, 0], false),
+            ([0, 2], false),
+            ([0, 3], false),
+            ([0xb8, 0], true),
+        ] {
+            bytes
+                .get_mut(16..18)
+                .ok_or("short")?
+                .copy_from_slice(&etype);
+            match inspect(&bytes) {
+                Ok(_) => assert!(good, "{pe64} {etype:?}"),
+                Err(e) => {
+                    assert!(!good, "{pe64} {etype:?} {e}");
+                    assert_eq!(e.kind(), ErrorKind::InvalidArgument);
+                    assert!(e.to_string().contains("as an ELF image"), "{e}");
+                }
+            }
+        }
+    }
+    Ok(())
 }

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! A DER body and a signature, as one input, against a certificate key (`asr_crypto::x509`).
 
 use std::sync::LazyLock;

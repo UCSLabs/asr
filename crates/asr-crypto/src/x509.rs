@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! ML-DSA-87 signatures for X.509 (RFC 9881, `id-ml-dsa-87`): certificates, revocation lists and
 //! certification requests. Kept apart from the context-bound signatures of [`crate::sign`] and
 //! from JOSE's ([`crate::jose`]).

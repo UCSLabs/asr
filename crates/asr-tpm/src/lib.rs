@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! ASR and the host's TPM 2.0, with symmetric keys only and no C library.
 //!
 //! - [`HostSeal`]: a root key that opens only on this host, started as it was when the key was
@@ -44,7 +46,9 @@ use asr_core::{Capability, CapabilityReport};
 use asr_memory::SensitiveMemory;
 
 #[cfg(target_os = "linux")]
-pub use host::{Export, HostSeal, QUOTE_KEY_LEN, Quote, Retired, VERIFIER_PART_LEN};
+pub use host::{
+    Expected, Export, HostSeal, NO_HALVES, QUOTE_KEY_LEN, Quote, Retired, VERIFIER_PART_LEN,
+};
 #[cfg(target_os = "linux")]
 pub use tpm::Tpm;
 

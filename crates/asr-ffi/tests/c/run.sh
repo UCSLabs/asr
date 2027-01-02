@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 UCS Labs Limited
+# SPDX-License-Identifier: MIT
+
 # Builds asr-ffi and runs the C side of its tests.
 #
 #   run.sh test          The C test program, linked to the static and to the shared library, and
@@ -160,7 +163,7 @@ if [[ "${mode}" == sdk ]]; then
   go build -trimpath -buildmode=pie \
     -ldflags="-linkmode=external '-extldflags=-Wl,-z,relro,-z,now'" -o product .
   ./product
-  (cd "${workspace}" && cargo run --locked -q -p asr-inspect -- \
+  (cd "${workspace}" && cargo run --locked -q -p ucslabs-asr-inspect -- \
     --require pie,nx,wx-segments-absent,full-relro "${work}/go-product/product")
   # One static file. The kit has to work in it, and the check has to refuse it, as it does every static program: for these two properties and no other.
   if [[ -f "$("$(go env CC)" -print-file-name=libc.a)" ]]; then
@@ -168,7 +171,7 @@ if [[ "${mode}" == sdk ]]; then
       -ldflags="-linkmode=external '-extldflags=-static-pie -Wl,-z,relro,-z,now'" -o product-static .
     ./product-static
     rc=0
-    (cd "${workspace}" && cargo run --locked -q -p asr-inspect -- --require pie,nx,wx-segments-absent,full-relro \
+    (cd "${workspace}" && cargo run --locked -q -p ucslabs-asr-inspect -- --require pie,nx,wx-segments-absent,full-relro \
       "${work}/go-product/product-static") > "${work}/static.log" || rc=$?
     refused="$(awk -F '\t' '$1 == "FAIL" { print $3, $4 }' "${work}/static.log")"
     why="required property could not be determined from this file"

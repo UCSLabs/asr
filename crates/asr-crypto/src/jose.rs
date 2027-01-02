@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! ML-DSA-87 signatures for JOSE (RFC 9964, JWS `alg` `"ML-DSA-87"`), kept apart from the
 //! context-bound signatures of [`crate::sign`].
 //!

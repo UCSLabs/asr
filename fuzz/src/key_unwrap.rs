@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
 //! A wrapped key and its associated data, as one input, against one symmetric wrapping key
 //! (`asr_crypto::key_wrap`).
 

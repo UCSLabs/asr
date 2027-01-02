@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 UCS Labs Limited
+// SPDX-License-Identifier: MIT
+
 // UNSAFE WRAPPER: [UNSAFE-0002] The C ABI of asr.h: the exported functions, which need
 // #[unsafe(no_mangle)] and take a C caller's raw pointers, and the one place each kind of caller
 // memory is touched: an input buffer read, an argument struct read, an out-parameter written, a
